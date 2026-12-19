@@ -1,4 +1,6 @@
-"""Renders the README hero animation: a continuous deep zoom into the Julia set.
+"""Rebuild the previous straight Julia zoom, or assemble custom frames.
+
+For the current seamless README loop and 4K movie, use scripts/film/render.py.
 
 The camera starts on the whole set and dives to --end-scale (3e-15 by default,
 past the ~2e-13 where direct float64 iteration stops separating pixels). The
@@ -8,7 +10,7 @@ path is defined here, once, and can be drawn by either GPU backend:
   first: see cuda/README.md).
 - Any other renderer: --frames-dir assembles frames rendered elsewhere (one
   image per frame, sorted by name) along the path printed by --print-path. The
-  committed animation was made this way with the WebGPU backend, through its
+  previous animation was made this way with the WebGPU backend, through its
   off-screen tile path (Renderer.renderTile), each frame drawn at 4800×2700 and
   box-averaged 3×3 in linear light, exactly as downsample() does here.
 
@@ -29,7 +31,7 @@ The zoom is log-linear with eased ends. The centre glides from the origin to the
 target while the whole set is in view, so the first frame is the full set,
 centred, rather than the set pushed to one side.
 
-The README shows the animation at HALF its pixel width (1600 px file, width="800"),
+The previous README showed the animation at HALF its pixel width (1600 px file, width="800"),
 so a high-density screen gets one image pixel per device pixel and an ordinary
 one gets a clean 2:1 reduction. The size (~41 MB) is the price of that sharpness
 and of coding every frame on its own: fine colour detail is what lossy coders
@@ -230,7 +232,9 @@ def main() -> None:
     )
     p.add_argument("--frames-dir", help="assemble pre-rendered frames instead of calling the CUDA renderer")
     p.add_argument("--print-path", action="store_true", help="print the camera path as CSV and exit")
-    p.add_argument("--out", default=os.path.join("docs", "zoom.avif"), help=".avif, .webp (lossy) or .gif")
+    p.add_argument(
+        "--out", default=os.path.join("artifacts", "straight-zoom.avif"), help=".avif, .webp (lossy) or .gif"
+    )
     args = p.parse_args()
 
     path = camera_path(args)

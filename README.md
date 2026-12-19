@@ -18,17 +18,13 @@ get a direct **GLSL** renderer, which only goes as deep as its arithmetic allows
 Chrome and Edge, WebGL2 elsewhere).
 
 <p align="center">
-  <!-- Shown at half its 1600 px width, so it stays sharp on high-density screens.
-       Frames rendered by the WebGPU backend along the script's camera path at 4800×2700,
-       averaged 3×3 in linear light, then assembled with make_zoom_gif.py --frames-dir.
-       AVIF with every frame a keyframe: Safari plays a WebP or inter-coded AVIF this
-       large at 1 to 3 frames per second. -->
   <img src="docs/zoom.avif" width="800"
-       alt="Continuous zoom from the whole Julia set to a magnification of 10¹⁵, rendered by the WebGPU backend">
+       alt="A blue and gold Julia spiral opens into a branching rosette, then another spiral, over ten thousand times deeper">
 </p>
 
-*From the whole set to ×10¹⁵ in ten seconds, rendered by the WebGPU backend. The
-counter shows the magnification; direct `float64` iteration gives out near ×10¹³.*
+*The first frame is already at ×1.2·10¹⁴. Follow one of the gold curls for
+12 seconds and the spiral returns at ×1.3·10¹⁸. The counter resets on each
+lap. WebGPU renders each frame at its own scale. [How the loop closes](scripts/film/camera.py).*
 
 ## Highlights
 
@@ -194,7 +190,8 @@ scripts/
   reference_julia.py    # mpmath ground-truth renderer (validation) + CPU baseline
   validate_release.py   # the release matrix: CUDA vs mpmath, with thresholds
   benchmark.py          # benchmark CSVs → summary + charts
-  make_zoom_gif.py      # the hero animation's camera path, rendered via CUDA or assembled
+  film/                 # WebGPU camera, supersampling, counter and movie encoder
+  make_zoom_gif.py      # earlier straight zoom via CUDA or a directory of frames
 paper/                  # technical report: source, frozen data, generated figures
 tests/                  # vitest suite (math core, camera, export, encoder, loop)
 ```
@@ -491,8 +488,12 @@ uv run python paper/generate_figures.py --check
 # Benchmark CSVs -> summary + charts:
 uv run python scripts/benchmark.py
 
-# Hero animation (CUDA renderer, or --frames-dir with frames from another backend):
-uv run python scripts/make_zoom_gif.py
+# Rebuild the 60 fps README loop or the full 4K dive in a fresh output file.
+# Requires npm ci, Chrome with hardware WebGPU (set CHROME for a custom path),
+# and FFmpeg with libsvtav1 and libx264. Use .gif for the 50 fps fallback.
+uv run python scripts/film/render.py --out artifacts/zoom.avif
+uv run python scripts/film/render.py --loop --out artifacts/fractalflow-loop.mp4
+uv run python scripts/film/render.py --out artifacts/fractalflow-zoom.mp4
 ```
 
 ## Roadmap

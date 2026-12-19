@@ -1,9 +1,13 @@
 # Generated or vendored: not ours to format.
 dist
 node_modules
+.venv
 package-lock.json
 uv.lock
 artifacts
+*.mp4
+*.avif
+*.gif
 cuda/stb_image_write.h
 
 # Frozen evidence and the report: their bytes are hashed or archived.

@@ -4,6 +4,19 @@ Notable changes to FractalFlow. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- **README animation.** `docs/zoom.avif` is now a seamless 12-second, 60 fps
+  loop: a spiral at ×1.2·10¹⁴ returns at ×1.3·10¹⁸ along a repelling cycle of
+  period 90, so the camera's scale, rotation and colour phase close exactly.
+- `scripts/film/` renders the README loop (AVIF, MP4 or GIF) and the 29-second
+  4K60 dive to ×3·10²⁰ through the app's own WGSL kernel in headless Chrome,
+  with supersampling, a short shutter and the magnification counter.
+  `scripts/make_zoom_gif.py` keeps the earlier straight zoom and now writes to
+  `artifacts/` by default.
+
 ## 1.3.0 — 2026-12-19
 
 ### Added
