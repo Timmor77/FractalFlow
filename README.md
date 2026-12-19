@@ -522,9 +522,8 @@ The reproducible technical report
 [*FractalFlow: Portable Deep-Zoom Julia Rendering with Perturbation Theory
 across WebGPU and CUDA*](paper/main.pdf) documents the numerical method,
 cross-backend design, validation protocol and benchmark limitations. Citation
-metadata for GitHub and Zenodo is provided in [`CITATION.cff`](CITATION.cff)
-and [`.zenodo.json`](.zenodo.json). DOI badges and the final BibTeX entry are
-added only after the corresponding Zenodo records have been published.
+metadata is in [`CITATION.cff`](CITATION.cff), which GitHub shows as
+"Cite this repository".
 
 ## License
 

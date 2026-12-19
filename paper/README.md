@@ -7,8 +7,6 @@ for:
 > Perturbation Theory across WebGPU and CUDA*. Technical report, version 1.2.0,
 > 2026.
 
-Reserved report DOI: <https://doi.org/10.5281/zenodo.21686326>.
-
 The report is CC BY 4.0. The software in the parent repository is Apache-2.0.
 
 ## Reproduce the evidence
@@ -111,6 +109,4 @@ latexmk -cd -norc -pdf -file-line-error -halt-on-error -interaction=nonstopmode 
 ```
 
 The GitHub workflow uses TeX Live 2026 and uploads `paper/main.pdf` as a build
-artifact. The archival copy is not published until the values in the text,
-tables and figures agree with the frozen CSV files and both Zenodo identifiers
-have been inserted.
+artifact.
