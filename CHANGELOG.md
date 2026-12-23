@@ -4,9 +4,69 @@ Notable changes to FractalFlow. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## Unreleased (2.0.0)
+
+A new engine: the cost of a frame no longer depends on the depth, and the zoom goes
+from 1e-20 to 1e-1000. The method, its proof and its sources are in
+[docs/depth-free-zoom.md](docs/depth-free-zoom.md).
+
+### Added
+
+- **The polynomial jump** (`src/core/jump.ts`). For a Julia set the first iterations of
+  a whole view are one polynomial of the pixel's position. The CPU follows its
+  coefficients with a proven bound on the truncation (at most 0.001 pixel); the shaders
+  evaluate it and finish in plain `f32`. On an Apple M5 Pro a 1080p frame takes 0.6 to
+  1.3 ms of GPU time from 1e-1 to 1e-1000; at 1e-20 that is 18 to 28 times less than the
+  previous engine.
+- **Arbitrary precision** for the camera, the reference orbit and the links, on
+  `BigInt`. The orbit uses the bits each step needs, no more.
+- **Dive**: an autopilot that finds a point of the Julia set in the view and zooms
+  towards it, and a **depth slider** that goes straight to any depth.
+- **Interior trap**: for a `c` with an attracting cycle, interior pixels are proved
+  interior and stop there (27 times faster on a view of the rabbit).
+- **Supersampling**: 4 then 16 samples per pixel once the view is still, 4 in motion
+  when the GPU can afford it, 9 in exported images.
+- **Shadowing certificate** (`npm run gpu:certify`): for each sampled pixel, an exact
+  point whose true orbit gives the value drawn, and its distance to the pixel.
+- Ten validation views down to 1e-1000 with references in exact integers
+  (`validation/`, `scripts/deep_reference.py`).
+- `npm run browser:validate` runs both shaders in headless Chrome against the references,
+  on the GPU or in software. **CI runs it on every push**: until now a typo in a shader
+  passed every check.
+- `npm run gpu:validate` and `npm run gpu:bench`: the WebGPU engine under Node.
 
 ### Changed
+
+- **WebGL2 runs the same algorithm to the same depth.** Its double-single arithmetic,
+  the start-up probe for it and the 1e-4 / 1e-13 floors are gone.
+- Colours are measured from the depth of the view, so deep views keep the contrast of
+  shallow ones. Views below 1e-2 are therefore coloured differently from 1.3; the
+  shallow ones are unchanged. The smooth count is taken further out, which removes the
+  faint contour lines of wide gradients.
+- Pixels are no longer painted black for lack of iterations in deep views.
+- Links carry the centre as an exact hexadecimal fraction. Older links still open.
+- `/?bench` measures frame time against depth, for this engine and the previous one,
+  which is kept in `src/bench/baseline/`.
+- The zoom animation is timed in milliseconds: it no longer runs twice as fast on a
+  120 Hz screen.
+
+### Fixed
+
+- `c = i` centred on the origin at 1e-20 rendered every pixel wrong (`δ²` underflowed).
+- An export during which the WebGL2 context was lost saved a picture with black tiles as
+  if it had succeeded; with WebGPU the loss was taken for a cancellation.
+- A link opened during the intro animation was overwritten by it.
+- Editing one field of `c` rounded the other to four decimals.
+- The resolution in motion stayed at its minimum after moving from a 120 Hz to a 60 Hz
+  screen.
+- The controls did not fit, and could not be scrolled, on a phone held sideways.
+- Arrow keys and letters typed in the export-size list moved the view.
+- Pinching on a trackpad zoomed about five times too slowly.
+- `/?validate` ended without a verdict when WebGPU was missing.
+- `scripts/validate_release.py --reference-raw` overwrote the raw references instead of
+  comparing them, so CI could not notice a corrupted one.
+
+### Changed (visuals)
 
 - **README animation.** `docs/zoom.avif` is now a seamless 12-second, 60 fps
   loop: a spiral at ×1.2·10¹⁴ returns at ×1.3·10¹⁸ along a repelling cycle of
