@@ -1,8 +1,10 @@
-// Offscreen WebGPU path for the two films. Import the app's actual perturbation
-// kernel, double-double orbit and gradient, with a separate cinematography pass.
+// Offscreen WebGPU path for the two films. Import the app's actual kernel, planner
+// and gradient, with a separate cinematography pass.
 import kernel from "../../src/backends/webgpu/julia.wgsl?raw";
-import { OrbitBuffer } from "../../src/core/referenceOrbit";
-import { MAX_ITER_LIMIT } from "../../src/core/config";
+import { writeUniforms } from "../../src/backends/webgpu/engine";
+import { fixedFromNumber } from "../../src/core/fixedPoint";
+import { JumpPlanner } from "../../src/core/planner";
+import type { ViewState } from "../../src/core/types";
 import { buildPaletteLut, PALETTES } from "../../src/ui/palettes";
 import film from "./sample.wgsl?raw";
 
@@ -39,17 +41,14 @@ async function run() {
       targets: [{ format: "rgba8unorm" }],
     },
   });
+  const data = new Float32Array(56);
   const uniforms = device.createBuffer({
-    size: 48,
+    size: data.byteLength,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   });
   const camera = device.createBuffer({
     size: 32,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-  });
-  const refs = device.createBuffer({
-    size: MAX_ITER_LIMIT * 8,
-    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
   });
   const gradient = device.createTexture({
     size: [256, 1],
@@ -60,7 +59,6 @@ async function run() {
   device.queue.writeTexture({ texture: gradient }, lut, { bytesPerRow: 1024 }, [256, 1]);
   const resources = [
     { buffer: uniforms },
-    { buffer: refs },
     gradient.createView(),
     device.createSampler({ addressModeU: "repeat", magFilter: "linear", minFilter: "linear" }),
     { buffer: camera },
@@ -80,17 +78,25 @@ async function run() {
     size: bytesPerRow * height,
     usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
   });
-  const orbit = new OrbitBuffer(MAX_ITER_LIMIT);
-  const data = new Float32Array(12);
-  const counts = new Uint32Array(data.buffer);
+  const planner = new JumpPlanner();
+  const image = { width, height };
+  const region = { image, tile: { x: 0, y: 0, width, height } };
+  // The camera sends the centre as two float64s, exact on 256 bits.
+  const sum = ([hi, lo]: [number, number]) => fixedFromNumber(hi, 256) + fixedFromNumber(lo, 256);
   let sent: Promise<void> = Promise.resolve();
   for (const [index, f] of path.entries()) {
-    orbit.compute({ hi: f.x[0], lo: f.x[1] }, { hi: f.y[0], lo: f.y[1] }, f.c[0], f.c[1], f.limit);
-    data.set([width, height, f.scale, width / height, 0, 0, f.x[0], f.y[0]]);
-    counts[4] = f.limit;
-    counts[5] = orbit.length;
+    const state: ViewState = {
+      center: { x: sum(f.x), y: sum(f.y), bits: 256 },
+      log2Scale: Math.log2(f.scale),
+      cx: f.c[0],
+      cy: f.c[1],
+      maxIterations: f.limit,
+      paletteLut: lut,
+    };
+    // The film gate turns inside the disc of the plan, whose radius is the half
+    // diagonal of the frame.
+    writeUniforms(data, new Uint32Array(data.buffer), state, planner.plan(state, image), region);
     device.queue.writeBuffer(uniforms, 0, data);
-    device.queue.writeBuffer(refs, 0, orbit.data, 0, 2 * orbit.length);
     device.queue.writeBuffer(
       camera,
       0,

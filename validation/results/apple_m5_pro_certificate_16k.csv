@@ -1,0 +1,10 @@
+# Shadowing certificate of the WebGPU engine. adapter: apple / metal-3 / apple-m5-pro / Metal driver on macOS Version 26.6.2 (Build 25G83)
+# 15360x8640 frames, random pixels. npm run gpu:certify
+# certified: pixels whose value is, exactly, that of a point at the given distance (pixels)
+id,viewHeight,iterationsSkipped,sampled,escaped,certified,medianShift,p99Shift,maxShift
+fixed_point,1e-10,333,300,300,300,3.123e-3,1.019e-2,1.742e-2
+deepest_validated,1e-20,694,300,300,300,3.141e-3,9.589e-3,2.529e-2
+typical_100,1e-100,331,300,300,300,1.847e-3,6.671e-3,1.902e-2
+cardioid_300,1e-300,993,300,300,300,7.948e-4,9.374e-3,1.124e-2
+rabbit_40,1e-40,129,300,219,219,4.509e-4,1.348e-3,1.636e-3
+dendrite_60,1e-60,317,300,300,300,9.925e-4,6.014e-3,5.295e-2

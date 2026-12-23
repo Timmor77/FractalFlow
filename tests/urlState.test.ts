@@ -3,34 +3,44 @@
 
 import { describe, it, expect } from "vitest";
 import { serializeState, parseState } from "../src/core/urlState";
+import { complexFromNumbers, fixedFromNumber, translate } from "../src/core/fixedPoint";
 
 const PALETTE_COUNT = 6;
+const LOG2_10 = Math.log2(10);
 
 describe("round trip", () => {
-  it("restores a deep-zoom view bit for bit, including the DD low words", () => {
-    const state = {
-      centerX: { hi: -0.5275031186435346, lo: 1.9e-17 },
-      centerY: { hi: 0.07591217835228788, lo: -3.2e-18 },
-      scale: 1e-20,
-      cx: -0.8,
-      cy: 0.156,
-      palette: 4,
-    };
-    const parsed = parseState(serializeState(state), PALETTE_COUNT);
-    expect(parsed).toEqual({
-      centerX: state.centerX,
-      centerY: state.centerY,
-      scale: state.scale,
-      c: { x: state.cx, y: state.cy },
-      palette: state.palette,
-    });
+  it.each([0.5, 20, 300, 1000])("restores a view at 1e-%d", (depth) => {
+    const log2Scale = -depth * LOG2_10;
+    const center = translate(complexFromNumbers(-0.5275, 0.0759), 0.123, -0.456, log2Scale);
+    const link = serializeState({ center, log2Scale, cx: -0.8, cy: 0.156, palette: 4 });
+    const parsed = parseState(link, PALETTE_COUNT)!;
+    expect(parsed.c).toEqual({ x: -0.8, y: 0.156 });
+    expect(parsed.palette).toBe(4);
+    expect(parsed.log2Scale).toBeCloseTo(log2Scale, 8);
+
+    // The centre, to a billionth of the view.
+    const shift = BigInt(Math.max(0, parsed.center.bits - center.bits));
+    const back = BigInt(Math.max(0, center.bits - parsed.center.bits));
+    const error = (parsed.center.x << back) - (center.x << shift);
+    const bits = Math.max(parsed.center.bits, center.bits);
+    const allowed = 1n << BigInt(Math.floor(bits + log2Scale - 30));
+    expect(error < 0n ? -error : error).toBeLessThan(allowed);
+
+    // Opening a link and copying it again gives the same link.
+    const again = { ...parsed, cx: parsed.c!.x, cy: parsed.c!.y, palette: parsed.palette! };
+    expect(serializeState(again)).toBe(link);
   });
 
-  it("reads the gallery links of the README", () => {
-    const parsed = parseState("x=0_0&y=0_0&s=3&cx=-0.7269&cy=0.1889&p=2", PALETTE_COUNT);
-    expect(parsed?.scale).toBe(3);
-    expect(parsed?.c).toEqual({ x: -0.7269, y: 0.1889 });
-    expect(parsed?.palette).toBe(2);
+  it("reads links written before arbitrary precision, both words of them", () => {
+    const parsed = parseState(
+      "x=-0.5275031186435346_1.9e-17&y=0.07591217835228788_-3.2e-18&s=1e-20&cx=-0.7269&cy=0.1889&p=2",
+      PALETTE_COUNT,
+    )!;
+    const { x, bits } = parsed.center;
+    expect(x).toBe(fixedFromNumber(-0.5275031186435346, bits) + fixedFromNumber(1.9e-17, bits));
+    expect(parsed.log2Scale).toBeCloseTo(-20 * LOG2_10, 10);
+    expect(parsed.c).toEqual({ x: -0.7269, y: 0.1889 });
+    expect(parsed.palette).toBe(2);
   });
 });
 
@@ -45,6 +55,8 @@ describe("rejected hashes", () => {
     ["zero scale", "x=0_0&y=0_0&s=0"],
     ["negative scale", "x=0_0&y=0_0&s=-1"],
     ["infinite scale", "x=0_0&y=0_0&s=Infinity"],
+    ["broken hexadecimal", "x=0x0.12g&y=0x0&s=3"],
+    ["an absurdly long centre", `x=0x0.${"1".repeat(20_000)}&y=0x0&s=3`],
   ])("returns null for %s", (_label, hash) => {
     expect(parseState(hash, PALETTE_COUNT)).toBeNull();
   });

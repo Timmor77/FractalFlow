@@ -91,3 +91,15 @@ describe("steps", () => {
     expect(governor.scale).toBe(INTERACTIVE_RES_MAX);
   });
 });
+
+describe("change of display", () => {
+  it("adapts when a 120 Hz session moves to a 60 Hz screen", () => {
+    const governor = new ResolutionGovernor();
+    feed(governor, HZ120, 500);
+    expect(governor.scale).toBe(INTERACTIVE_RES_MAX);
+    feed(governor, 2 * HZ60, 20);
+    expect(governor.scale).toBe(INTERACTIVE_RES_MIN);
+    feed(governor, HZ60, 600); // perfect frames, on the new screen
+    expect(governor.scale).toBe(INTERACTIVE_RES_MAX);
+  });
+});

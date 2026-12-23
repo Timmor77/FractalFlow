@@ -1,39 +1,16 @@
-// WebGL2 render backend (COMPATIBILITY FALLBACK).
+// WebGL2 render backend, for browsers without WebGPU.
 //
-// Used only when WebGPU is unavailable (older Safari/iOS, old GPUs). It
-// iterates z = z² + c directly in the fragment shader with "double-single"
-// arithmetic (each number = vec2(hi, lo)) — no perturbation, no reference
-// orbit. Simple and portable, but shallow: the representation tops out near a
-// view scale of 1e-14, and only on drivers that compile the compensated sums as
-// written. The constructor probes for that (see probe.frag.glsl) and lowers the
-// zoom floor to plain-f32 territory when the probe fails, so the camera never
-// pretends to a depth this backend cannot render.
-//
-// This path is a compatibility preview, not part of the validated deep-zoom
-// pipeline: its output is not in the release validation matrix and its timings
-// are not reported as benchmark evidence.
+// Same method and same depth as the WebGPU backend: the CPU plans the polynomial
+// jump (core/planner.ts), the fragment shader evaluates it and finishes in plain
+// f32. The two shaders are written to the same arithmetic, line by line; the
+// /?validate page holds both to the same references.
 
 import type { Renderer, ViewState, RenderInfo, ImageSize, Tile } from "../../core/types";
-import { ddToNumber } from "../../core/doubleDouble";
-import { MAX_ITER_LIMIT, MAX_DPR } from "../../core/config";
+import type { FramePlan } from "../../core/planner";
+import { JumpPlanner } from "../../core/planner";
+import { MAX_DPR } from "../../core/config";
 import vertexShaderSource from "./julia.vert.glsl?raw";
 import fragmentShaderSource from "./julia.frag.glsl?raw";
-import probeShaderSource from "./probe.frag.glsl?raw";
-
-// Zoom floor when the driver keeps the error-free transformations: the
-// double-single representation itself dies around 1e-14, so stop just above it.
-const DS_MIN_SCALE = 1e-13;
-
-// Zoom floor when the probe shows the compensated arithmetic was optimised
-// away: the shader is then effectively plain f32, whose ~1e-7 spacing around
-// |z| = 1 stops separating pixels a little below 1e-4.
-const F32_MIN_SCALE = 1e-4;
-
-// Splits a float64 into float32 hi + remainder lo (double-single representation).
-function splitNumber(value: number): { high: number; low: number } {
-  const high = Math.fround(value);
-  return { high, low: value - high };
-}
 
 function createShader(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
   const shader = gl.createShader(type);
@@ -82,66 +59,32 @@ function getUniform(
   return location;
 }
 
-// Runs probe.frag.glsl on a 1×1 target: true when the driver preserves the
-// rounding residual of twoSum, false when it compiles the compensated sum away.
-// A driver that fails this cannot render the deep views the double-single
-// coordinates promise, so the caller lowers the zoom floor instead of producing
-// a plausible-looking wrong image. Called once, at construction.
-function probeCompensatedArithmetic(gl: WebGL2RenderingContext): boolean {
-  const program = createProgram(gl, probeShaderSource);
-  const texture = gl.createTexture();
-  const framebuffer = gl.createFramebuffer();
-  try {
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
-      return true; // cannot probe: keep the representation's own limit
-    }
-
-    // The vertex buffer and VAO of the caller are still bound; the probe program
-    // needs its own attribute binding because the location may differ.
-    const positionLocation = gl.getAttribLocation(program, "a_position");
-    gl.enableVertexAttribArray(positionLocation);
-    gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0);
-
-    gl.viewport(0, 0, 1, 1);
-    gl.useProgram(program);
-    // 1 + 1e-8 rounds back to 1 in f32, so the whole information is in the
-    // residual. Passed as a uniform to defeat constant folding.
-    gl.uniform2f(getUniform(gl, program, "u_probe"), 1.0, 1e-8);
-    gl.drawArrays(gl.TRIANGLES, 0, 6);
-
-    const pixel = new Uint8Array(4);
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-    return pixel[0] > 128;
-  } finally {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.deleteFramebuffer(framebuffer);
-    gl.deleteTexture(texture);
-    gl.deleteProgram(program);
-  }
-}
+const UNIFORMS = [
+  "resolution",
+  "origin",
+  "c",
+  "offset",
+  "perHeight",
+  "budget",
+  "unrolled",
+  "samples",
+  "colorShift",
+  "colorPhase",
+  "trap",
+  "jump",
+  "lut",
+] as const;
+type UniformName = (typeof UNIFORMS)[number];
 
 export class WebGLRenderer implements Renderer {
   public readonly name = "WebGL2";
-
-  // Zoom floor, decided by the start-up probe: the double-single limit when the
-  // driver keeps the compensated arithmetic, the plain-f32 limit when it does
-  // not. Never the perturbation floor (VALIDATED_MIN_SCALE) — that is the
-  // WebGPU path.
-  public readonly minScale: number;
-
-  // Probe result, surfaced for the benchmark page and the UI message.
-  public readonly compensatedArithmetic: boolean;
 
   private readonly canvas: HTMLCanvasElement;
   private readonly gl: WebGL2RenderingContext;
   private readonly program: WebGLProgram;
   private readonly lutTexture: WebGLTexture;
+
+  private readonly planner = new JumpPlanner();
 
   // Last uploaded palette LUT: we only re-upload on change.
   private lastLut: Uint8Array | null = null;
@@ -153,17 +96,7 @@ export class WebGLRenderer implements Renderer {
     size: number;
   } | null = null;
 
-  private readonly u: {
-    resolution: WebGLUniformLocation;
-    origin: WebGLUniformLocation;
-    centerHigh: WebGLUniformLocation;
-    centerLow: WebGLUniformLocation;
-    scaleDS: WebGLUniformLocation;
-    cHigh: WebGLUniformLocation;
-    cLow: WebGLUniformLocation;
-    maxIter: WebGLUniformLocation;
-    lut: WebGLUniformLocation;
-  };
+  private readonly u: Record<UniformName, WebGLUniformLocation>;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -191,17 +124,9 @@ export class WebGLRenderer implements Renderer {
     gl.enableVertexAttribArray(positionLocation);
     gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0);
 
-    this.u = {
-      resolution: getUniform(gl, this.program, "u_resolution"),
-      origin: getUniform(gl, this.program, "u_origin"),
-      centerHigh: getUniform(gl, this.program, "u_centerHigh"),
-      centerLow: getUniform(gl, this.program, "u_centerLow"),
-      scaleDS: getUniform(gl, this.program, "u_scaleDS"),
-      cHigh: getUniform(gl, this.program, "u_cHigh"),
-      cLow: getUniform(gl, this.program, "u_cLow"),
-      maxIter: getUniform(gl, this.program, "u_maxIter"),
-      lut: getUniform(gl, this.program, "u_lut"),
-    };
+    this.u = Object.fromEntries(
+      UNIFORMS.map((name) => [name, getUniform(gl, this.program, `u_${name}`)]),
+    ) as Record<UniformName, WebGLUniformLocation>;
 
     // Palette texture (256×1): horizontal wrap + linear filtering.
     this.lutTexture = gl.createTexture()!;
@@ -211,22 +136,6 @@ export class WebGLRenderer implements Renderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 
-    // Safety check: the shader loop bound (4096) must stay > the iteration cap.
-    if (MAX_ITER_LIMIT >= 4096) {
-      throw new Error("The WebGL2 shader loop bound (4096) is too low");
-    }
-
-    // Ask the driver what its compiler actually kept, then set the zoom floor
-    // to a depth this backend can really render.
-    this.compensatedArithmetic = probeCompensatedArithmetic(gl);
-    this.minScale = this.compensatedArithmetic ? DS_MIN_SCALE : F32_MIN_SCALE;
-    if (!this.compensatedArithmetic) {
-      console.warn(
-        "WebGL2: this driver optimises the compensated (double-single) arithmetic away; " +
-          `zoom limited to ${F32_MIN_SCALE.toExponential(0)} instead of ${DS_MIN_SCALE.toExponential(0)}.`,
-      );
-    }
-
     this.resize();
   }
 
@@ -235,14 +144,15 @@ export class WebGLRenderer implements Renderer {
     const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    this.draw(view, this.canvas.width, this.canvas.height, 0, 0);
-    return { cpuMs: performance.now() - start, refLength: 0 };
+    const plan = this.draw(view, this.canvas.width, this.canvas.height, 0, 0);
+    return { cpuMs: performance.now() - start, jumped: plan.jump.iterations };
   }
 
   // One tile of a larger image, as tightly packed RGBA rows from the top (see
   // Renderer.renderTile). Drawn into an off-screen framebuffer: the canvas is
   // not touched, and readPixels blocks until the GPU is done with the tile.
-  public renderTile(view: ViewState, image: ImageSize, tile: Tile): Promise<Uint8Array> {
+  // eslint-disable-next-line @typescript-eslint/require-await -- WebGL reads back synchronously
+  public async renderTile(view: ViewState, image: ImageSize, tile: Tile): Promise<Uint8Array> {
     const gl = this.gl;
     const target = this.ensureTileTarget(Math.max(tile.width, tile.height));
 
@@ -256,6 +166,11 @@ export class WebGLRenderer implements Renderer {
     gl.readPixels(0, 0, tile.width, tile.height, gl.RGBA, gl.UNSIGNED_BYTE, bottomUp);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    // After a context loss every call above does nothing, silently: the buffer is
+    // still all zeros, and would end up in the picture as a black tile.
+    if (gl.isContextLost()) {
+      throw new Error("The graphics context was lost");
+    }
 
     // Flip to image order (first row = top).
     const rowBytes = tile.width * 4;
@@ -264,7 +179,7 @@ export class WebGLRenderer implements Renderer {
       const from = (tile.height - 1 - y) * rowBytes;
       pixels.set(bottomUp.subarray(from, from + rowBytes), y * rowBytes);
     }
-    return Promise.resolve(pixels);
+    return pixels;
   }
 
   private ensureTileTarget(size: number): {
@@ -308,24 +223,25 @@ export class WebGLRenderer implements Renderer {
     imageHeight: number,
     originX: number,
     originY: number,
-  ): void {
+  ): FramePlan {
     const gl = this.gl;
-
-    const cx = splitNumber(ddToNumber(view.centerX));
-    const cy = splitNumber(ddToNumber(view.centerY));
-    const sc = splitNumber(view.scale);
-    const cRe = splitNumber(view.cx);
-    const cIm = splitNumber(view.cy);
+    const u = this.u;
+    const plan = this.planner.plan(view, { width: imageWidth, height: imageHeight });
+    const trap = plan.trap;
 
     gl.useProgram(this.program);
-    gl.uniform2f(this.u.resolution, imageWidth, imageHeight);
-    gl.uniform2f(this.u.origin, originX, originY);
-    gl.uniform2f(this.u.centerHigh, cx.high, cy.high);
-    gl.uniform2f(this.u.centerLow, cx.low, cy.low);
-    gl.uniform2f(this.u.scaleDS, sc.high, sc.low);
-    gl.uniform2f(this.u.cHigh, cRe.high, cIm.high);
-    gl.uniform2f(this.u.cLow, cRe.low, cIm.low);
-    gl.uniform1i(this.u.maxIter, view.maxIter);
+    gl.uniform2f(u.resolution, imageWidth, imageHeight);
+    gl.uniform2f(u.origin, originX, originY);
+    gl.uniform2f(u.c, view.cx, view.cy);
+    gl.uniform2f(u.offset, plan.offsetX, plan.offsetY);
+    gl.uniform1f(u.perHeight, plan.perHeight);
+    gl.uniform1i(u.budget, plan.budget);
+    gl.uniform1i(u.unrolled, plan.unrolled ? 1 : 0);
+    gl.uniform1i(u.samples, view.sampleGrid ?? 1);
+    gl.uniform1f(u.colorShift, plan.colorShift);
+    gl.uniform1f(u.colorPhase, plan.colorPhase);
+    gl.uniform3f(u.trap, trap?.x ?? 0, trap?.y ?? 0, trap === null ? 0 : trap.radius ** 2);
+    gl.uniform2fv(u.jump, new Float32Array(plan.jump.coefficients));
 
     // Palette: upload the LUT only when it changed, then bind on unit 0.
     gl.activeTexture(gl.TEXTURE0);
@@ -346,6 +262,22 @@ export class WebGLRenderer implements Renderer {
     }
     gl.uniform1i(this.u.lut, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
+    return plan;
+  }
+
+  // Resolves once the GPU has drawn what was submitted. WebGL2 has no callback
+  // for that, only a fence to poll.
+  public async idle(): Promise<void> {
+    const gl = this.gl;
+    const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (fence === null) {
+      return;
+    }
+    gl.flush();
+    while (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+    gl.deleteSync(fence);
   }
 
   // --- Benchmark harness helpers ---

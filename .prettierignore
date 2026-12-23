@@ -15,3 +15,7 @@ paper
 
 # Prose is wrapped by hand.
 *.md
+
+# Working directories, not part of the project.
+output
+tmp

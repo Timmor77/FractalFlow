@@ -14,7 +14,7 @@ import {
   ddSub,
   ddMul,
   type Dd,
-} from "../src/core/doubleDouble";
+} from "../src/bench/baseline/doubleDouble";
 
 describe("conversions", () => {
   it("round-trips plain float64 values without loss", () => {

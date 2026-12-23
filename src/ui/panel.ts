@@ -4,13 +4,17 @@
 
 import { PALETTES, paletteGradientCss } from "./palettes";
 import { createMandelbrotPicker } from "./mandelbrotPicker";
-import { EXPORT_SIZES, DEFAULT_EXPORT_SIZE } from "../core/config";
+import { EXPORT_SIZES, DEFAULT_EXPORT_SIZE, VALIDATED_DEPTH } from "../core/config";
 
 export type ControlPanelOptions = {
   initialPalette: number;
   initialC: { x: number; y: number };
   onSelectPalette: (index: number) => void;
   onPickC: (cx: number, cy: number) => void;
+  // Depth slider released on a view height of 10^-depth.
+  onPickDepth: (depth: number) => void;
+  // Dive button: starts the autopilot, or stops it.
+  onToggleDive: () => void;
   // Save button: starts an export, or cancels the one in progress.
   onSave: () => void;
   onCancelSave: () => void;
@@ -35,6 +39,10 @@ export type ControlPanel = {
   // Syncs the display (fields + marker) with a c coming from outside
   // (e.g. restoring a shared link). Does not trigger onPickC.
   setC(cx: number, cy: number): void;
+  // Syncs the depth slider with the camera. Ignored while the user drags it.
+  setDepth(depth: number): void;
+  // Switches the dive button between "Dive" and "Stop".
+  setDiving(diving: boolean): void;
   // Syncs the active palette swatch. Does not trigger onSelectPalette.
   setPalette(index: number): void;
 };
@@ -51,7 +59,7 @@ export function createControlPanel(opts: ControlPanelOptions): ControlPanel {
   toggle.className = "panel-toggle";
   toggle.setAttribute("aria-label", "Show or hide the controls");
   toggle.textContent = "🎛";
-  if (window.matchMedia("(max-width: 640px)").matches) {
+  if (window.matchMedia("(max-width: 640px), (max-height: 600px)").matches) {
     element.classList.add("panel-hidden");
   }
   toggle.addEventListener("click", () => {
@@ -95,14 +103,21 @@ export function createControlPanel(opts: ControlPanelOptions): ControlPanel {
   // --- c picker section (mini Mandelbrot + manual input) ---
   const cSection = document.createElement("div");
   cSection.className = "panel-section";
-  cSection.appendChild(makeLabel("Parameter c — drag on the map or type"));
+  cSection.appendChild(makeLabel("Parameter c — drag or type"));
 
   // c input fields (real + imaginary parts).
   const reInput = makeNumberInput("Real part of c");
   const imInput = makeNumberInput("Imaginary part of c");
 
+  // c in full precision. The fields only show four decimals, so they are read
+  // back one at a time, when edited: typing an imaginary part must not round
+  // the real part that came with a shared link.
+  const c = { x: opts.initialC.x, y: opts.initialC.y };
+
   // The map updates the fields while dragging.
   const picker = createMandelbrotPicker((cx, cy) => {
+    c.x = cx;
+    c.y = cy;
     reInput.value = cx.toFixed(4);
     imInput.value = cy.toFixed(4);
     opts.onPickC(cx, cy);
@@ -110,16 +125,16 @@ export function createControlPanel(opts: ControlPanelOptions): ControlPanel {
   cSection.appendChild(picker.element);
 
   // Manual input updates the map (marker) and the fractal.
-  const applyFromInputs = (): void => {
-    const cx = parseFloat(reInput.value);
-    const cy = parseFloat(imInput.value);
-    if (Number.isFinite(cx) && Number.isFinite(cy)) {
-      picker.setC(cx, cy);
-      opts.onPickC(cx, cy);
+  const applyFromInput = (input: HTMLInputElement, part: "x" | "y"): void => {
+    const value = parseFloat(input.value);
+    if (Number.isFinite(value)) {
+      c[part] = value;
+      picker.setC(c.x, c.y);
+      opts.onPickC(c.x, c.y);
     }
   };
-  reInput.addEventListener("input", applyFromInputs);
-  imInput.addEventListener("input", applyFromInputs);
+  reInput.addEventListener("input", () => applyFromInput(reInput, "x"));
+  imInput.addEventListener("input", () => applyFromInput(imInput, "y"));
 
   const cInputs = document.createElement("div");
   cInputs.className = "c-inputs";
@@ -131,6 +146,51 @@ export function createControlPanel(opts: ControlPanelOptions): ControlPanel {
   reInput.value = opts.initialC.x.toFixed(4);
   imInput.value = opts.initialC.y.toFixed(4);
   picker.setC(opts.initialC.x, opts.initialC.y);
+
+  // --- Depth section (slider + autopilot) ---
+  const depthSection = document.createElement("div");
+  depthSection.className = "panel-section";
+  const depthLabel = makeLabel("");
+  depthSection.appendChild(depthLabel);
+
+  const depthRow = document.createElement("div");
+  depthRow.className = "depth-row";
+  const depthSlider = document.createElement("input");
+  depthSlider.type = "range";
+  depthSlider.className = "depth-slider";
+  depthSlider.min = "0";
+  depthSlider.max = String(VALIDATED_DEPTH);
+  depthSlider.step = "1";
+  depthSlider.setAttribute("aria-label", "Depth: the view height is ten to the minus this");
+  let depthHeld = false;
+
+  const showDepth = (depth: number): void => {
+    depthLabel.textContent = `Depth — view height ${depth === 0 ? "1" : `1e-${depth}`}`;
+  };
+  // Dragging only moves the number. The view changes on release: a slider that
+  // redrew a thousand unrelated scenes on the way would be a strobe light.
+  depthSlider.addEventListener("input", () => {
+    depthHeld = true;
+    showDepth(Number(depthSlider.value));
+  });
+  depthSlider.addEventListener("change", () => {
+    depthHeld = false;
+    opts.onPickDepth(Number(depthSlider.value));
+  });
+  showDepth(0);
+
+  const diveButton = document.createElement("button");
+  diveButton.className = "action-button";
+  diveButton.addEventListener("click", () => opts.onToggleDive());
+  const setDiving = (diving: boolean): void => {
+    diveButton.textContent = diving ? "Stop" : "Dive";
+    diveButton.setAttribute("aria-pressed", String(diving));
+  };
+  setDiving(false);
+
+  depthRow.append(depthSlider, diveButton);
+  depthSection.appendChild(depthRow);
+  element.appendChild(depthSection);
 
   // --- Buttons ---
   const actions = document.createElement("div");
@@ -185,6 +245,8 @@ export function createControlPanel(opts: ControlPanelOptions): ControlPanel {
   let copyTimer: number | null = null;
 
   const setC = (cx: number, cy: number): void => {
+    c.x = cx;
+    c.y = cy;
     reInput.value = cx.toFixed(4);
     imInput.value = cy.toFixed(4);
     picker.setC(cx, cy);
@@ -195,6 +257,14 @@ export function createControlPanel(opts: ControlPanelOptions): ControlPanel {
     toggleElement: toggle,
     setC,
     setPalette: markActiveSwatch,
+    setDepth(depth: number): void {
+      if (!depthHeld) {
+        const rounded = Math.max(0, Math.round(depth));
+        depthSlider.value = String(rounded);
+        showDepth(rounded);
+      }
+    },
+    setDiving,
     getExportSide: () => Number(sizeSelect.value),
     setSaving(next: boolean): void {
       saving = next;

@@ -9,6 +9,11 @@ for:
 
 The report is CC BY 4.0. The software in the parent repository is Apache-2.0.
 
+**The browser engine described here is the one of versions 1.x.** The application has
+since replaced it ([how](../docs/depth-free-zoom.md)); the old one survives as the
+baseline of the benchmark. To regenerate the browser artefacts below, check out the
+tag `v1.3.0` first. The CUDA renderer, the references and the figures are unchanged.
+
 ## Reproduce the evidence
 
 From the repository root:

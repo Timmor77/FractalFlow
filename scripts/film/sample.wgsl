@@ -7,7 +7,7 @@ struct Camera {
   exposure: f32,
   spin: f32,
 };
-@group(0) @binding(4) var<uniform> camera: Camera;
+@group(0) @binding(3) var<uniform> camera: Camera;
 override samples: u32 = 1u;
 
 @fragment
@@ -32,7 +32,7 @@ fn fsFilm(@builtin(position) pos: vec4f) -> @location(0) vec4f {
       let q = vec2f(r.x*p.x + r.y*p.y, r.x*p.y - r.y*p.x);
       let s = iterate(mid + q);
       if (s.escaped) {
-        let t = 5.545 * log2(1.0 + (s.smoothIter - camera.offset)/400.0) + camera.phase;
+        let t = 5.545 * log2(1.0 + (smoothCount(s.iterations, s.mag2) + u.jumped - camera.offset)/400.0) + camera.phase;
         let rgb = textureSampleLevel(paletteLut, paletteSampler, vec2f(t, 0.5), 0.0).rgb;
         sum += select(rgb/12.92, pow((rgb+0.055)/1.055,vec3f(2.4)),rgb>vec3f(0.04045));
       }

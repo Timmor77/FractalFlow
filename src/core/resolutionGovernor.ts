@@ -25,12 +25,19 @@ import {
 // read as slow, not as a 30 Hz display running perfectly.
 const MAX_REFRESH_MS = 20;
 
+// The refresh interval is the shortest one seen over the last one to two of these
+// windows, in frames. Not over the whole session: moving the window from a 120 Hz
+// screen to a 60 Hz one, or plugging out a laptop, makes frames longer for good.
+const REFRESH_WINDOW = 90;
+
 export class ResolutionGovernor {
   // Current resolution factor for frames rendered in motion.
   public scale = INTERACTIVE_RES_SCALE;
 
-  // Shortest frame interval seen so far, i.e. the display's refresh interval.
-  private refreshMs = MAX_REFRESH_MS;
+  // Shortest frame interval in the current window and in the one before it.
+  private shortest = MAX_REFRESH_MS;
+  private previousShortest = MAX_REFRESH_MS;
+  private windowFrames = 0;
   private previousDt = 0;
 
   // Consecutive on-time frames since the last change (late frames reset it).
@@ -49,12 +56,19 @@ export class ResolutionGovernor {
     // frame followed by an early one), which a plain minimum would mistake
     // for a faster display.
     if (this.previousDt > 0) {
-      this.refreshMs = Math.min(this.refreshMs, (dt + this.previousDt) / 2);
+      this.shortest = Math.min(this.shortest, (dt + this.previousDt) / 2);
     }
     this.previousDt = dt;
+    this.windowFrames += 1;
+    if (this.windowFrames === REFRESH_WINDOW) {
+      this.previousShortest = this.shortest;
+      this.shortest = MAX_REFRESH_MS;
+      this.windowFrames = 0;
+    }
 
-    const slow = Math.max(FRAME_SLOW_MS, this.refreshMs * 1.5);
-    const fast = Math.max(FRAME_FAST_MS, this.refreshMs * 1.25);
+    const refreshMs = Math.min(this.shortest, this.previousShortest);
+    const slow = Math.max(FRAME_SLOW_MS, refreshMs * 1.5);
+    const fast = Math.max(FRAME_FAST_MS, refreshMs * 1.25);
 
     if (dt > slow) {
       this.scale = Math.max(INTERACTIVE_RES_MIN, this.scale * 0.85);

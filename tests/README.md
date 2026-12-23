@@ -3,17 +3,26 @@
 Unit tests for everything that runs without a GPU, with
 [Vitest](https://vitest.dev/) (`npm test`):
 
-- **`doubleDouble.test.ts`** — the double-double arithmetic is checked against
-  exact ground truths: powers of two (representable exactly in float64) and
-  BigInt integer arithmetic (products of 50-bit integers must satisfy
-  `hi + lo === a·b` exactly).
+- **`jump.test.ts`** — the polynomial jump against exact arithmetic: a
+  JavaScript transcription of the shader (one `Math.fround` per operation) and a
+  direct BigInt iteration must give the same escape times, from 1e-2 to 1e-420,
+  for four kinds of Julia set, including through the critical point. Also: the
+  certified error bound holds, the jump never passes an escape, it gives up on
+  views with nothing to show, and colours move continuously with the zoom.
+- **`fixedPoint.test.ts`** — arbitrary-precision numbers: exact conversions,
+  square roots, and sizes far outside the float64 range.
+- **`attractor.test.ts`** — the interior trap: the right period, no trap where
+  there is no attracting cycle, and no orbit ever leaves it.
+- **`landing.test.ts`** — dive targets are on the Julia set to every digit asked
+  for, inside the view, and refused where there is nothing to find.
+- **`refinement.test.ts`** — supersampling at rest: only while the view is
+  still, and only what the GPU can afford.
 - **`viewport.test.ts`** — camera invariants, chiefly *zoom-at-cursor*: the
   complex-plane point under the cursor stays fixed through a full animated
-  zoom. Plus scale clamping, exact panning, state round-trips and reset.
-- **`referenceOrbit.test.ts`** — the perturbation reference orbit matches a
-  direct float64 iteration within float32 rounding, and respects its length
-  and buffer-size invariants (the GPU upload contract).
-
+  zoom, at 1e-900 as at 1. Plus time-based easing, scale clamping, exact
+  panning, the dive and reset.
+- **`doubleDouble.test.ts`**, **`referenceOrbit.test.ts`** — the arithmetic and
+  the reference orbit of the version 1 engine, kept as the benchmark's baseline.
 - **`pngEncoder.test.ts`** — the streaming PNG encoder, checked by a decoder
   written here from the specification and sharing no code with it: chunk CRCs
   recomputed bit by bit, the zlib stream inflated by the platform, every row
@@ -34,8 +43,12 @@ Unit tests for everything that runs without a GPU, with
 - **`sharedConstants.test.ts`** — the constants written by hand in WGSL, GLSL,
   CUDA and Python still agree.
 
-GPU output itself is validated separately against the `mpmath`
-arbitrary-precision reference: CUDA by `scripts/validate_release.py`, WebGPU by
-the `/?validate` page — see the *Correctness* section of the top-level README.
+`helpers/exact.ts` (ground truth) and `helpers/shader.ts` (the shader on the CPU)
+serve the numerical tests.
+
+GPU output itself is validated separately against arbitrary precision: CUDA by
+`scripts/validate_release.py`, WebGPU and WebGL2 by `npm run browser:validate`,
+the WebGPU engine alone by `npm run gpu:validate` — see
+[`validation/`](../validation/README.md).
 
 Generated images and measurements belong in `artifacts/`, not in this folder.

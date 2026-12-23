@@ -1,36 +1,32 @@
 // Stats overlay shown in the top-left corner.
-// Purely informative: active backend, render time, position, zoom.
+// Purely informative: active backend, position, depth, what the jump saved.
+
+import { formatLog2 } from "../core/magnitude";
 
 export type StatsData = {
   // Active render backend ("WebGPU" or "WebGL2").
   backend: string;
 
-  // Total number of renders performed.
-  renderCount: number;
-
-  // CPU time of the last render, in milliseconds.
-  lastRenderMs: number;
+  // CPU time spent preparing the last frame, in milliseconds. Not the GPU's.
+  cpuMs: number;
 
   // Frames per second (rolling average), 0 while unknown.
   fps: number;
 
-  // Reference orbit length (perturbation). 0 for WebGL2.
-  refLength: number;
+  // Iterations the polynomial jump replaced.
+  jumped: number;
 
   // Camera centre (float64 approximation, for display).
   centerX: number;
   centerY: number;
 
-  // Vertical size visible in the complex plane.
-  scale: number;
+  // log2 of the vertical size visible in the complex plane.
+  log2Scale: number;
 
-  // Indicative zoom level (1 level = ×2).
+  // Zoom level (1 level = ×2).
   zoomLevel: number;
 
-  // Iterations sent to the renderer.
-  maxIter: number;
-
-  // True when the maximum depth is reached (precision limit).
+  // True when the maximum depth is reached.
   atMaxDepth: boolean;
 };
 
@@ -44,10 +40,9 @@ export class StatsOverlay {
   }
 
   public update(data: StatsData): void {
-    // The "ref orbit" line only makes sense for perturbation (WebGPU).
-    const refLine = data.refLength > 0 ? `<div>ref orbit: ${data.refLength}</div>` : "";
-
     const fpsLine = data.fps > 0 ? `<div>fps: ${data.fps.toFixed(0)}</div>` : "";
+    const jumpLine =
+      data.jumped > 0 ? `<div>iterations skipped: ${data.jumped.toLocaleString("en")}</div>` : "";
     const limitLine = data.atMaxDepth
       ? `<div class="stats-limit">⚠ maximum depth reached</div>`
       : "";
@@ -56,13 +51,12 @@ export class StatsOverlay {
       <div class="stats-title">FractalFlow</div>
       <div>backend: ${data.backend}</div>
       ${fpsLine}
-      <div>last render: ${data.lastRenderMs.toFixed(2)} ms</div>
-      ${refLine}
+      <div>frame setup: ${data.cpuMs.toFixed(2)} ms (CPU)</div>
+      ${jumpLine}
       <div>centerX: ${data.centerX.toExponential(6)}</div>
       <div>centerY: ${data.centerY.toExponential(6)}</div>
-      <div>scale: ${data.scale.toExponential(6)}</div>
-      <div>zoom: ×${Math.pow(2, data.zoomLevel).toExponential(2)}</div>
-      <div>maxIter: ${data.maxIter}</div>
+      <div>view height: ${formatLog2(data.log2Scale, 3)}</div>
+      <div>zoom: ×${formatLog2(data.zoomLevel, 2)}</div>
       ${limitLine}
     `;
   }

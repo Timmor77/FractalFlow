@@ -7,7 +7,7 @@ computation):
   --fast    numpy float64, vectorized, fast. Valid at moderate zoom (down to ~1e-13).
   (default) mpmath arbitrary precision. Slow but valid at ANY depth.
 
-Conventions IDENTICAL to the shader (src/backends/webgpu/julia.wgsl) and to
+Conventions IDENTICAL to the shader (src/bench/baseline/perturbation.wgsl) and to
 CUDA (cuda/julia.cu): same pixel→complex-plane mapping, same escape radius,
 same smooth colouring. Images can therefore be compared pixel by pixel.
 
@@ -107,7 +107,7 @@ def run_cpu_bench(out_path: str) -> None:
     import time
 
     W, H, max_iter, scale = 1920, 1080, 300, 3.0
-    # Same boundary centre and c as the GPU benchmarks (see src/bench/schedule.ts).
+    # Same boundary centre and c as the GPU benchmarks (cuda/julia.cu, --bench).
     cx, cy, jcx, jcy = 0.76, 0.24, -0.8, 0.156
 
     iterate_numpy(cx, cy, scale, jcx, jcy, max_iter, W, H)  # warm-up

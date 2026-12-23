@@ -1,0 +1,8 @@
+{
+  // The GPU scripts run under Node: same rules, plus Node's own types.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "types": ["vite/client", "@webgpu/types", "node"]
+  },
+  "include": ["."]
+}

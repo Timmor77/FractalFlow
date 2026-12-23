@@ -1,14 +1,15 @@
 // FractalFlow — CUDA Julia renderer using PERTURBATION (native, heavily optimized).
 //
-// Same algorithm as the WebGPU backend (see src/backends/webgpu/julia.wgsl),
-// but native and massively parallel:
+// Same algorithm as the version 1 WebGPU engine (src/bench/baseline/perturbation.wgsl;
+// the browser has moved on since, see docs/depth-free-zoom.md), but native and
+// massively parallel:
 //   - the reference orbit is computed on the HOST in double-double (high
 //     precision), which positions the reference correctly in deep zoom;
 //   - it is uploaded RELATIVE to Z0 (D_n = Z_n - Z0), like the browser: the
 //     rebasing step needs z - Z0, and forming it from absolute doubles caps the
 //     usable depth at ~1e-13 (see computeReference);
 //   - each pixel tracks its delta δ on the GPU in double (more precise than
-//     the browser's f32, hence cleaner images and deeper zoom);
+//     the f32 of that engine, hence cleaner images);
 //   - Zhuoran rebasing to handle glitches and stretch the reference.
 //
 // Two modes:
@@ -40,7 +41,7 @@
 
 // ============================================================================
 // Host-side double-double arithmetic (reference orbit precision).
-// Same spirit as src/core/doubleDouble.ts.
+// Same spirit as src/bench/baseline/doubleDouble.ts.
 // ============================================================================
 
 struct dd {
@@ -117,7 +118,7 @@ static dd dd_from_string(const char* s) {
 }
 
 // ============================================================================
-// Reference orbit (host, DD). Same as src/core/referenceOrbit.ts.
+// Reference orbit (host, DD). Same as src/bench/baseline/referenceOrbit.ts.
 // Output: Dx[], Dy[] as double, RELATIVE to Z0 (D_n = Z_n - Z0, so D_0 = 0);
 // returns the number of valid points.
 //
@@ -350,7 +351,7 @@ static void runBenchmark(int argc, char** argv) {
   double scale = 3.0;
   for (int level = 0; level <= 24; level += 2) {
     int maxIter = 300 + level * 400;  // deeper zoom needs more iterations
-    // Cap at the browser's MAX_ITER_LIMIT (see src/bench/schedule.ts) so the
+    // Cap at the version 1 browser engine's iteration limit, so the
     // per-pixel work — hence Mpix/s — stays comparable across backends.
     if (maxIter > 4000) maxIter = 4000;
     // Warm-up (JIT compile, caches) then measure the mean of 3 renders.

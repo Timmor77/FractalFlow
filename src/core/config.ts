@@ -4,29 +4,18 @@
 // Default c parameter of the Julia set.
 export const DEFAULT_C = { x: -0.8, y: 0.156 };
 
-// Base iteration count (zoomed-out view).
-export const BASE_MAX_ITER = 300;
+// Zoom floor: the deepest view height the release validates against arbitrary
+// precision (validation/, scripts/gpu/). Nothing in the arithmetic stops here;
+// the camera does, because the evidence does.
+export const VALIDATED_DEPTH = 1000; // decimal digits: a view height of 1e-1000
+export const VALIDATED_MIN_LOG2_SCALE = -VALIDATED_DEPTH * Math.log2(10);
 
-// Hard iteration cap. Also bounds the reference orbit size (hence the GPU
-// buffer). 4000 is plenty for the targeted zoom depth.
-export const MAX_ITER_LIMIT = 4000;
-
-// Zoom floor of the perturbation backends: the deepest view the release
-// validates pixel-for-pixel against arbitrary precision (case
-// "deepest_validated", paper/data/validation). The double-double centre could
-// address deeper, but the archived sweep shows the rendering drifting there, so
-// camera and backends share this number rather than the representation's reach.
-export const VALIDATED_MIN_SCALE = 1e-20;
-
-// Iterations added per zoom level (1 level = ×2). The deeper the zoom, the more
-// iterations are needed to resolve the structure.
-const ITER_PER_ZOOM_LEVEL = 45;
-
-// Computes the iteration count adapted to the current zoom.
-export function adaptiveMaxIter(zoomLevel: number): number {
-  const extra = Math.floor(zoomLevel * ITER_PER_ZOOM_LEVEL);
-  return Math.min(BASE_MAX_ITER + extra, MAX_ITER_LIMIT);
-}
+// Iterations a pixel may run after the polynomial jump (core/jump.ts) before it
+// is painted as interior. The depth does not enter: the jump has absorbed it. A
+// c with an attracting cycle does not use this budget either, its interior
+// being recognised (core/attractor.ts); it only matters for the pixels that
+// linger next to the boundary.
+export const ITERATION_BUDGET = 4000;
 
 // --- Adaptive rendering: stay smooth during interaction ---
 // GPU cost grows with (pixels × iterations). During a zoom/pan we reduce the
@@ -61,6 +50,24 @@ export const RES_RAISE_AFTER_FRAMES = 4;
 // Idle delay without input before the final sharp render pass (ms).
 export const IDLE_DELAY_MS = 110;
 
+// --- Refinement at rest ---
+// Once the sharp frame is on screen, it is redrawn with more samples per pixel:
+// detail finer than a pixel then averages out instead of turning into speckle.
+// Each entry is the side of the sample grid (4 = 16 samples per pixel).
+export const REFINEMENT_GRIDS = [2, 4] as const;
+
+// A refinement pass expected to keep the GPU busy longer than this is skipped:
+// the next input would have to wait for it.
+export const REFINEMENT_MAX_MS = 150;
+
+// In motion, four samples per pixel are used when they fit in this much GPU time
+// (ms), which leaves most of a 120 Hz frame free.
+export const MOTION_SAMPLES_MAX_MS = 5;
+
+// --- Dive ---
+// Zoom speed of the autopilot, in factors of ten per second.
+export const DIVE_DECADES_PER_SECOND = 1;
+
 // --- Image export ---
 // Longest side (px) offered for the PNG export; the other side follows the
 // screen's aspect ratio. The export is rendered in tiles and encoded as a
@@ -77,6 +84,9 @@ export const DEFAULT_EXPORT_SIZE = 1; // 8K
 // stays far below a driver watchdog even on integrated graphics, large enough
 // that the per-tile overhead (submission, readback) does not dominate.
 export const EXPORT_TILE_SIZE = 512;
+
+// Side of the sample grid of an exported pixel: 3 = 9 samples.
+export const EXPORT_SAMPLE_GRID = 3;
 
 // --- Intro animation ---
 // On load, the view starts slightly zoomed out then eases into the default

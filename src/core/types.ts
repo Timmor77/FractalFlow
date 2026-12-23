@@ -2,26 +2,32 @@
 // Goal: a backend (WebGPU, WebGL2) only depends on these types, never on the
 // other backend nor on camera internals.
 
-import type { Dd } from "./doubleDouble";
+import type { BigComplex } from "./fixedPoint";
 
 // Snapshot of the camera + parameters for ONE frame.
-// Pure data: each backend derives what it needs from it (WebGPU computes a
-// reference orbit, WebGL2 splits the centre into hi/lo).
+// Pure data: core/planner.ts turns it into what the shaders need.
 export type ViewState = {
-  // View centre in the complex plane, as double-double (deep zoom).
-  centerX: Dd;
-  centerY: Dd;
+  // View centre in the complex plane, in arbitrary precision.
+  center: BigComplex;
 
-  // Vertical size visible in the complex plane (float64).
-  // The smaller the scale, the deeper the zoom.
-  scale: number;
+  // log2 of the vertical size visible in the complex plane. The logarithm
+  // because the size itself leaves the float64 range at 1e-308.
+  log2Scale: number;
+
+  // Where the camera is heading, if anywhere: a good place for the reference
+  // orbit, since it will still be in view later. Only a hint.
+  focus?: BigComplex;
 
   // c parameter of the Julia set (constant across the whole image).
   cx: number;
   cy: number;
 
-  // Maximum iteration count for this frame.
-  maxIter: number;
+  // Cap on the total iteration count, counted from the pixel's own starting
+  // point. Only the validation sets it, to match its references.
+  maxIterations?: number;
+
+  // Side of the grid of samples averaged in each pixel. Default: 1.
+  sampleGrid?: number;
 
   // Colour lookup table (256×1 RGBA LUT) built by main.ts from the selected
   // palette. The backend uploads it as a texture; the reference only changes
@@ -46,12 +52,12 @@ export type Tile = {
 
 // What a render returns, for the stats overlay.
 export type RenderInfo = {
-  // CPU time spent preparing/submitting the frame, in milliseconds.
+  // CPU time spent planning and submitting the frame, in milliseconds. The GPU
+  // is still drawing at that point: see Renderer.idle().
   cpuMs: number;
 
-  // Reference orbit length actually used.
-  // 0 if the backend does not use perturbation (e.g. WebGL2 fallback).
-  refLength: number;
+  // Iterations the polynomial jump replaced.
+  jumped: number;
 };
 
 // Interface common to all render backends.
@@ -60,13 +66,11 @@ export interface Renderer {
   // Human-readable name shown in the overlay (e.g. "WebGPU", "WebGL2").
   readonly name: string;
 
-  // Deepest scale this backend can render without visible precision loss.
-  // The viewport uses it as its zoom floor: pushing past it would only
-  // produce pixelated mush, so we stop and tell the user instead.
-  readonly minScale: number;
-
   // Draws one frame for the given view state.
   render(view: ViewState): RenderInfo;
+
+  // Resolves once the GPU has finished everything submitted so far.
+  idle(): Promise<void>;
 
   // Adjusts the canvas's internal size. qualityScale < 1 reduces resolution
   // (fast render during interaction); 1 = full resolution.

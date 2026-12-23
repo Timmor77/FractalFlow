@@ -1,8 +1,10 @@
 # FractalFlow — CUDA backend
 
 Native deep-zoom Julia renderer + throughput benchmark. Same perturbation algorithm
-as the WebGPU backend (`src/backends/webgpu/julia.wgsl`), but with a `double`-precision
-delta iteration and a double-double reference orbit computed on the host.
+as the version 1 WebGPU engine (`src/bench/baseline/perturbation.wgsl`), but with a
+`double`-precision delta iteration and a double-double reference orbit computed on the
+host. It is the renderer the technical report validates, down to 1e-20; the browser has
+since moved to [another method](../docs/depth-free-zoom.md).
 
 - `julia.cu` — renderer, benchmark, and host double-double math (single file).
 - `stb_image_write.h` — vendored public-domain PNG writer ([nothings/stb](https://github.com/nothings/stb)).

@@ -1,0 +1,20 @@
+# Shadowing certificate of the WebGPU engine. adapter: apple / metal-3 / apple-m5-pro / Metal driver on macOS Version 26.6.2 (Build 25G83)
+# 1920x1080 frames, random pixels. npm run gpu:certify
+# certified: pixels whose value is, exactly, that of a point at the given distance (pixels)
+id,viewHeight,iterationsSkipped,sampled,escaped,certified,medianShift,p99Shift,maxShift
+overview,3e+0,0,400,400,400,2.283e-5,1.944e-4,6.043e-4
+off_center,3e-1,2,400,400,400,1.109e-4,3.070e-3,7.352e-3
+deep_zoom,1e-5,89,400,400,400,1.053e-4,3.963e-4,5.258e-4
+fixed_point,1e-10,335,400,400,400,3.720e-4,1.106e-3,2.414e-3
+below_binary64,1e-16,551,400,400,400,3.510e-4,1.177e-3,1.774e-3
+deepest_validated,1e-20,696,400,400,400,3.507e-4,1.058e-3,1.269e-3
+spiral_50,1e-50,1778,400,400,400,3.234e-4,1.099e-3,4.747e-3
+typical_100,1e-100,331,400,400,400,2.227e-4,7.555e-4,1.383e-3
+spiral_300,1e-300,10802,62,62,62,3.441e-4,1.747e-3,1.747e-3
+cardioid_300,1e-300,993,400,400,400,1.013e-4,1.266e-3,1.716e-3
+typical_1000,1e-1000,3295,61,61,61,1.723e-4,3.729e-3,3.729e-3
+spiral_1000,1e-1000,36067,48,48,48,3.942e-4,9.953e-4,9.953e-4
+rabbit_40,1e-40,129,400,293,293,5.717e-5,2.028e-4,2.337e-4
+dendrite_20,1e-20,107,400,400,400,6.116e-5,5.960e-4,9.193e-4
+dendrite_60,1e-60,317,400,400,400,1.509e-4,9.461e-4,3.858e-3
+dendrite_400,1e-400,2126,235,235,235,1.430e-4,1.345e-3,6.704e-3

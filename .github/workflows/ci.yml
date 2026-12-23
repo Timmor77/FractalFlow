@@ -21,9 +21,23 @@ jobs:
       - run: npm run build
       - run: npm test
 
+  shaders:
+    # Compiles the WGSL and GLSL shaders with Chrome's own compilers, runs them on
+    # the CPU (SwiftShader: the runner has no GPU) and compares every pixel of the
+    # sixteen validation views, down to 1e-1000, with arbitrary precision.
+    # Without this a typo in a shader would pass every other check.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run browser:validate -- --software
+
   reference-selftest:
-    # The GPU paths cannot run here, but the CPU reference they are validated
-    # against can: this catches a drift in the pixel mapping, the escape test or
+    # The CPU references the GPU backends are validated against: this catches a drift in the pixel mapping, the escape test or
     # the colouring before it silently invalidates the release matrix.
     runs-on: ubuntu-latest
     steps:
@@ -35,6 +49,11 @@ jobs:
       # only) and compare each with the PNG archived in the repository: the
       # evidence the GPU backends are measured against must be reproducible.
       - run: uv run python scripts/validate_release.py --reference-raw
+      # Same thing for the deep views, with more digits than the archived run
+      # used. The slowest ones (1e-300 and beyond, minutes each) are left out.
+      - run: >
+          uv run python scripts/deep_reference.py --check
+          --id spiral_50 --id typical_100 --id rabbit_40 --id dendrite_20 --id dendrite_60
       # The report's manifest must describe the files actually in the
       # repository: this fails if a data file or a generated table changed
       # without the manifest, or the other way round.

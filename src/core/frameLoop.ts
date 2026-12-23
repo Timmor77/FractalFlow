@@ -13,9 +13,10 @@ import { IDLE_DELAY_MS } from "./config";
 import { ResolutionGovernor } from "./resolutionGovernor";
 
 export type FrameLoopHost = {
-  // Advances running animations by one frame. Returns true while they are
-  // still moving, false once they have reached their target.
-  advance(): boolean;
+  // Advances running animations by the time elapsed since the previous frame.
+  // Returns true while they are still moving, false once they have reached
+  // their target.
+  advance(elapsedMs: number): boolean;
 
   // Draws one frame. `resolution` is 1 for the sharp pass, below 1 in motion.
   draw(resolution: number): void;
@@ -38,6 +39,13 @@ const browserScheduler: Scheduler = {
   setTimer: (callback, ms) => window.setTimeout(callback, ms),
   clearTimer: (id) => clearTimeout(id),
 };
+
+// What the first frame of a motion is assumed to last, having no predecessor.
+const FIRST_FRAME_MS = 1000 / 60;
+
+// A frame that took longer than this (a hidden tab, a new orbit at great depth)
+// does not make the animation leap to catch up.
+const LONGEST_STEP_MS = 100;
 
 export class FrameLoop {
   // Smoothed frames per second while the loop runs, 0 while unknown.
@@ -65,6 +73,11 @@ export class FrameLoop {
 
   public get isPaused(): boolean {
     return this.paused;
+  }
+
+  // True while frames follow one another, false for the sharp one at rest.
+  public get isMoving(): boolean {
+    return this.interacting || this.animating;
   }
 
   // Call on every input that changes the view: draws in motion now, and the
@@ -115,8 +128,10 @@ export class FrameLoop {
   private frame(now: number): void {
     this.frameId = null;
 
+    let elapsed = FIRST_FRAME_MS;
     if (this.lastFrameTime > 0) {
       const dt = now - this.lastFrameTime;
+      elapsed = Math.min(LONGEST_STEP_MS, Math.max(0, dt));
       if (dt > 0 && dt < 1000) {
         this.fps = this.fps > 0 ? this.fps * 0.8 + (1000 / dt) * 0.2 : 1000 / dt;
         this.governor.update(dt);
@@ -125,10 +140,10 @@ export class FrameLoop {
     this.lastFrameTime = now;
 
     if (this.animating) {
-      this.animating = this.host.advance();
+      this.animating = this.host.advance(elapsed);
     }
 
-    const moving = this.interacting || this.animating;
+    const moving = this.isMoving;
     this.host.draw(moving ? this.governor.scale : 1);
 
     if (moving) {

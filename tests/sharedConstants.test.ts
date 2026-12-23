@@ -1,8 +1,7 @@
 // Cross-language drift guard.
 //
 // The same handful of numbers is written out by hand in four places: the WGSL
-// shader, the GLSL fallback shader, the CUDA kernel and the Python reference
-// renderer. That duplication is deliberate — the reference must not import the
+// shader, the GLSL shader, the CUDA kernel and the Python reference renderer. That duplication is deliberate — the reference must not import the
 // implementation it validates — but nothing stops one copy from being edited
 // alone, and the symptom (a whole-image colour shift) only shows up in a slow
 // mpmath comparison.
@@ -15,7 +14,9 @@ import wgsl from "../src/backends/webgpu/julia.wgsl?raw";
 import glsl from "../src/backends/webgl/julia.frag.glsl?raw";
 import cuda from "../cuda/julia.cu?raw";
 import python from "../scripts/reference_julia.py?raw";
-import validateHarness from "../src/bench/validate.ts?raw";
+import perturbation from "../src/bench/baseline/perturbation.wgsl?raw";
+import { INTERIOR } from "../src/bench/compare";
+import { JUMP_DEGREE } from "../src/core/jump";
 
 const SOURCES = { wgsl, glsl, cuda, python };
 
@@ -59,32 +60,49 @@ describe("shared rendering constants", () => {
   it("marks interior pixels with the same sentinel in every raw output", () => {
     // The raw escape-time grids are compared across implementations: a pixel
     // that never escapes must carry the same value in all of them.
-    expect(SOURCES.wgsl).toContain("select(-1.0, pixel.smoothIter, pixel.escaped)");
+    expect(SOURCES.wgsl).toContain("select(-1.0, count, pixel.escaped)");
     expect(SOURCES.cuda).toContain("#define INTERIOR_SENTINEL (-1.0f)");
     expect(SOURCES.python).toContain("INTERIOR = -1.0");
-    expect(validateHarness).toContain("const INTERIOR = -1;");
+    expect(INTERIOR).toBe(-1);
   });
 
   it("derives colour and raw output from one shared iteration in WGSL", () => {
     // If fs and fsRaw each had their own loop, validating one would say
     // nothing about the other.
-    expect(SOURCES.wgsl.match(/\bloop \{/g)?.length).toBe(1);
-    expect(SOURCES.wgsl.match(/iterate\(fragCoord\.xy\)/g)?.length).toBe(2);
+    expect(SOURCES.wgsl.match(/fn iterate\(/g)?.length).toBe(1);
+    expect(SOURCES.wgsl.match(/= iterate\(/g)?.length).toBe(2);
   });
 
-  it("tests escape before advancing, in every backend", () => {
+  it("evaluates a polynomial of the same degree everywhere", () => {
+    expect(SOURCES.wgsl).toContain(`const JUMP_DEGREE = ${JUMP_DEGREE};`);
+    expect(SOURCES.wgsl).toContain(`array<vec4f, ${Math.ceil((JUMP_DEGREE + 1) / 2)}>`);
+    expect(SOURCES.glsl).toContain(`const int JUMP_DEGREE = ${JUMP_DEGREE};`);
+  });
+
+  it("iterates with the same expressions in WGSL and GLSL", () => {
+    // The two shaders are meant to be the same program: same steps, same tests,
+    // in the same order.
+    const steps = (source: string): string[] =>
+      source.match(/z[1-4]? = [^;]*squarePlusC[^;]*;|dot\(z4, z4\) > 4\.0|trapped\(z[1-4]\)/g) ??
+      [];
+    expect(steps(SOURCES.wgsl).length).toBe(12);
+    expect(steps(SOURCES.glsl)).toEqual(steps(SOURCES.wgsl));
+  });
+
+  it("tests escape before advancing, wherever one iteration runs at a time", () => {
     // An escape test placed after the update shifts every smooth iteration
     // count by one; the fallback shader shipped that way once.
     const bodies: [string, string, RegExp][] = [
-      [SOURCES.wgsl, "loop {", /let ndx =/],
-      [SOURCES.glsl, "for (int i = 0; i < 4096; i++)", /vec2 x2 = dsMul/],
+      [SOURCES.wgsl, "var mag2 = dot(z, z);", /z = squarePlusC\(z\);/],
+      [SOURCES.glsl, "float mag2 = dot(z, z);", /z = squarePlusC\(z\);/],
       [SOURCES.cuda, "while (iter < maxIter)", /double ndx =/],
+      [perturbation, "loop {", /let ndx =/],
     ];
     for (const [source, loopStart, advance] of bodies) {
       const body = source.slice(source.indexOf(loopStart));
       expect(body.length).toBeGreaterThan(0);
-      expect(body.indexOf("> 4.0")).toBeGreaterThan(0);
-      expect(body.indexOf("> 4.0")).toBeLessThan(body.search(advance));
+      expect(body.indexOf("4.0")).toBeGreaterThan(0);
+      expect(body.indexOf("4.0")).toBeLessThan(body.search(advance));
     }
   });
 });

@@ -6,8 +6,8 @@
 // (D_n = Z_n − Z_0); with a centre of 0 they coincide with the absolute orbit.
 
 import { describe, it, expect } from "vitest";
-import { computeReferenceOrbit, OrbitBuffer } from "../src/core/referenceOrbit";
-import { ddFromNumber } from "../src/core/doubleDouble";
+import { computeReferenceOrbit, OrbitBuffer } from "../src/bench/baseline/referenceOrbit";
+import { ddFromNumber } from "../src/bench/baseline/doubleDouble";
 
 const C = { x: -0.8, y: 0.156 }; // default Julia parameter (bounded orbit at 0)
 

@@ -177,10 +177,9 @@ def save_reference_raw(raw: np.ndarray, out_dir: Path, case_id: str) -> Path:
 def render_reference_only(case: dict[str, object], out_dir: Path) -> dict[str, object]:
     """Render one case with mpmath alone and archive its raw escape times.
 
-    Needs no CUDA binary. The reference PNG is evidence already in the
-    repository, so it is compared, never rewritten: a mismatch means this run
-    does not reproduce the archived reference and its raw grid must not be
-    trusted either.
+    Needs no CUDA binary. Both files of a reference, the PNG and the raw grid the
+    browser is measured against, are evidence already in the repository, so they
+    are compared, never rewritten. Only a missing one is created.
     """
     case_id = str(case["id"])
     image, raw = render_mpmath(
@@ -202,7 +201,12 @@ def render_reference_only(case: dict[str, object], out_dir: Path) -> dict[str, o
     else:
         Image.fromarray(image).save(png_path)
         reproduces = True
-    raw_path = save_reference_raw(raw, out_dir, case_id) if reproduces else None
+    raw_path = out_dir / f"{case_id}_reference.f32"
+    if raw_path.exists():
+        archived_raw = np.fromfile(raw_path, dtype="<f4")
+        reproduces &= bool(np.array_equal(archived_raw, np.asarray(raw, dtype="<f4").ravel()))
+    elif reproduces:
+        save_reference_raw(raw, out_dir, case_id)
     return {"id": case_id, "reproduces": reproduces, "raw_path": raw_path}
 
 
@@ -216,7 +220,7 @@ def run_reference_raw(cases: list[dict[str, object]], out_dir: Path) -> int:
                 print(f"[{result['id']}] matches the archived reference -> {result['raw_path']}")
             else:
                 failures += 1
-                print(f"ERROR: [{result['id']}] does not reproduce the archived reference PNG")
+                print(f"ERROR: [{result['id']}] does not reproduce the archived reference")
     return failures
 
 

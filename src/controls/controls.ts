@@ -8,8 +8,9 @@
 
 import type { Viewport } from "../core/viewport";
 
-// True when a keyboard shortcut should be ignored: the user is typing into a
-// field, or it is a browser combination (Ctrl+S, Ctrl+R...).
+// True when a keyboard shortcut should be ignored: the key belongs to the field
+// that has the focus (text, a list, a slider), or it is a browser combination
+// (Ctrl+S, Ctrl+R...).
 export function shouldIgnoreShortcut(event: KeyboardEvent): boolean {
   if (event.ctrlKey || event.metaKey || event.altKey) {
     return true;
@@ -17,7 +18,7 @@ export function shouldIgnoreShortcut(event: KeyboardEvent): boolean {
   const target = event.target;
   return (
     target instanceof HTMLElement &&
-    (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)
+    (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable)
   );
 }
 
@@ -35,14 +36,15 @@ export function attachControls(
   canvas: HTMLCanvasElement,
   viewport: Viewport,
   requestRender: () => void,
-  onWheel: (mouseX: number, mouseY: number, rect: DOMRect, deltaY: number) => void,
+  onWheel: (mouseX: number, mouseY: number, rect: DOMRect, deltaY: number, pinch: boolean) => void,
   onZoomBy: (midX: number, midY: number, rect: DOMRect, factor: number) => void,
 ): void {
   // Wheel zoom, centred on the cursor (delegated to main for inertia).
+  // A trackpad pinch arrives as a wheel event with ctrlKey set.
   canvas.addEventListener("wheel", (event: WheelEvent) => {
     event.preventDefault();
     const rect = canvas.getBoundingClientRect();
-    onWheel(event.clientX, event.clientY, rect, event.deltaY);
+    onWheel(event.clientX, event.clientY, rect, event.deltaY, event.ctrlKey);
   });
 
   // Active pointers on the canvas (left mouse button, fingers, stylus).

@@ -1,28 +1,29 @@
 #version 300 es
-// Julia render shader for the WebGL2 COMPATIBILITY backend.
+// Julia render shader for the WebGL2 fallback.
 //
-// No perturbation here: this shader iterates z = z² + c directly, with every
-// coordinate in "double-single" form (a float64-ish value carried as
-// vec2(hi, lo) of two f32). That is simple and runs everywhere, but it tops out
-// near a view scale of 1e-14 — and only when the driver compiles the
-// error-free transformations as written. Some GLSL compilers contract them with
-// fast-math and drop the low word entirely, which silently reduces the whole
-// thing to plain f32; webglRenderer.ts probes for that at start-up.
-//
-// The iteration order below (test, then advance) is the one used by the WebGPU
-// shader, the CUDA kernel and the Python reference, so the smooth iteration
-// count means the same thing in all four.
+// Same algorithm as backends/webgpu/julia.wgsl, line by line, and the same
+// inputs: the CPU has summed up the first n iterations of the view in one
+// polynomial (core/jump.ts), a pixel evaluates it and iterates z = z² + c from
+// there in plain f32. Nothing here depends on the depth, so this backend goes
+// exactly as deep as WebGPU does.
 precision highp float;
+precision highp int;
+
+const int JUMP_DEGREE = 16;
 
 uniform vec2 u_resolution; // size of the WHOLE image in pixels
 uniform vec2 u_origin;     // bottom-left pixel of this draw inside the image;
                            // (0, 0) on screen, the tile offset in a tiled export
-uniform vec2 u_centerHigh; // (centerX.hi, centerY.hi)
-uniform vec2 u_centerLow;  // (centerX.lo, centerY.lo)
-uniform vec2 u_scaleDS;    // (scale.hi, scale.lo)
-uniform vec2 u_cHigh;      // (cx.hi, cy.hi)
-uniform vec2 u_cLow;       // (cx.lo, cy.lo)
-uniform int u_maxIter;
+uniform vec2 u_c;
+uniform vec2 u_offset;     // the centre of the image, in the disc of the polynomial
+uniform float u_perHeight; // image heights -> units of that disc
+uniform int u_budget;      // iterations allowed after the jump
+uniform bool u_unrolled;   // four iterations between two escape tests are safe
+uniform int u_samples;     // side of the grid of samples averaged in a pixel
+uniform float u_colorShift; // see FramePlan in core/planner.ts
+uniform float u_colorPhase;
+uniform vec3 u_trap;       // centre and squared radius of the interior trap, 0 if none
+uniform vec2 u_jump[JUMP_DEGREE + 1]; // Z_n, then the coefficients of q, q², …
 
 // Palette colour lookup table (256×1 LUT), sampled by the smooth iteration
 // count. Texture in "repeat" mode -> cyclic colouring.
@@ -30,96 +31,111 @@ uniform sampler2D u_lut;
 
 out vec4 outColor;
 
-// --- Double-single primitives (a = vec2(hi, lo)) ---
-vec2 twoSum(float a, float b) {
-  float s = a + b;
-  float bb = s - a;
-  return vec2(s, (a - (s - bb)) + (b - bb));
+vec2 cmul(vec2 a, vec2 b) {
+  return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
 }
-vec2 quickTwoSum(float a, float b) {
-  float s = a + b;
-  return vec2(s, b - (s - a));
-}
-vec2 splitFloat(float a) {
-  float t = 4097.0 * a; // 2^12 + 1, suited to 24-bit mantissas
-  float hi = t - (t - a);
-  return vec2(hi, a - hi);
-}
-vec2 twoProd(float a, float b) {
-  float p = a * b;
-  vec2 as = splitFloat(a);
-  vec2 bs = splitFloat(b);
-  return vec2(p, ((as.x * bs.x - p) + as.x * bs.y + as.y * bs.x) + as.y * bs.y);
-}
-vec2 dsAdd(vec2 a, vec2 b) {
-  vec2 s = twoSum(a.x, b.x);
-  return quickTwoSum(s.x, s.y + a.y + b.y);
-}
-vec2 dsSub(vec2 a, vec2 b) { return dsAdd(a, vec2(-b.x, -b.y)); }
-vec2 dsMul(vec2 a, vec2 b) {
-  vec2 p = twoProd(a.x, b.x);
-  p.y += a.x * b.y + a.y * b.x;
-  return quickTwoSum(p.x, p.y);
-}
-vec2 dsMulFloat(vec2 a, float b) {
-  vec2 p = twoProd(a.x, b);
-  p.y += a.y * b;
-  return quickTwoSum(p.x, p.y);
-}
-float dsToFloat(vec2 a) { return a.x + a.y; }
 
-void main() {
-  // Both terms are (integer + 0.5)-or-integer values far below 2^24, so the
-  // sum is exact: a tile gets the coordinates of a single full-size draw.
-  vec2 uv = (gl_FragCoord.xy + u_origin) / u_resolution;
-  vec2 p = uv - 0.5;
-  p.x *= u_resolution.x / u_resolution.y;
+vec2 squarePlusC(vec2 z) {
+  return vec2(z.x * z.x - z.y * z.y + u_c.x, 2.0 * z.x * z.y + u_c.y);
+}
 
-  // Screen offset -> complex plane, in double-single.
-  vec2 offsetX = dsMulFloat(u_scaleDS, p.x);
-  vec2 offsetY = dsMulFloat(u_scaleDS, p.y);
+bool trapped(vec2 z) {
+  vec2 d = z - u_trap.xy;
+  return dot(d, d) < u_trap.z;
+}
 
-  vec2 zRe = dsAdd(vec2(u_centerHigh.x, u_centerLow.x), offsetX);
-  vec2 zIm = dsAdd(vec2(u_centerHigh.y, u_centerLow.y), offsetY);
+// Position of a pixel in the disc of the polynomial. Both terms are (integer +
+// 0.5)-or-integer values far below 2^24, so the sum is exact: a tile gets the
+// coordinates of a single full-size draw. Rows count from the bottom here, so y
+// is not flipped.
+vec2 discPosition(vec2 fragCoord) {
+  vec2 p = (fragCoord + u_origin - 0.5 * u_resolution) / u_resolution.y;
+  return p * u_perHeight + u_offset;
+}
 
-  vec2 cRe = vec2(u_cHigh.x, u_cLow.x);
-  vec2 cIm = vec2(u_cHigh.y, u_cLow.y);
+// Iterations past the jump when the pixel escapes, and where it was then; -1 when
+// it does not.
+float iterate(vec2 fragCoord, out vec2 z) {
+  vec2 q = discPosition(fragCoord);
+
+  // The jump: Horner's rule on w = Z_n + a1 q + a2 q² + …
+  z = u_jump[JUMP_DEGREE];
+  for (int k = JUMP_DEGREE - 1; k >= 0; k--) {
+    z = cmul(z, q) + u_jump[k];
+  }
 
   int iter = 0;
-  float mag2 = 0.0;
-  bool escaped = false;
-
-  // Constant bound required by WebGL2, strictly > MAX_ITER_LIMIT (TypeScript).
-  for (int i = 0; i < 4096; i++) {
-    if (i >= u_maxIter) { break; }
-
-    // Escape test on the CURRENT z, before advancing: iter is then the number
-    // of completed iterations, exactly as in julia.wgsl, julia.cu and
-    // reference_julia.py. Testing after the update would shift every smooth
-    // iteration count by one and miss a starting point already outside the
-    // escape radius.
-    float zr = dsToFloat(zRe);
-    float zi = dsToFloat(zIm);
-    mag2 = zr * zr + zi * zi;
-    if (mag2 > 4.0) { iter = i; escaped = true; break; }
-
-    // z² = (x² - y²) + i(2xy)
-    vec2 x2 = dsMul(zRe, zRe);
-    vec2 y2 = dsMul(zIm, zIm);
-    vec2 xy = dsMul(zRe, zIm);
-    zRe = dsAdd(dsSub(x2, y2), cRe);
-    zIm = dsAdd(dsMulFloat(xy, 2.0), cIm);
+  if (u_trap.z > 0.0) {
+    // c has an attracting cycle: an orbit that reaches it is proved interior.
+    while (iter + 4 <= u_budget) {
+      vec2 z1 = squarePlusC(z);
+      vec2 z2 = squarePlusC(z1);
+      vec2 z3 = squarePlusC(z2);
+      vec2 z4 = squarePlusC(z3);
+      if (dot(z4, z4) > 4.0) { break; }
+      if (trapped(z1) || trapped(z2) || trapped(z3) || trapped(z4)) { return -1.0; }
+      z = z4;
+      iter += 4;
+    }
+  } else if (u_unrolled) {
+    // Four iterations per escape test: no overflow, and an escaped orbit stays
+    // out (see julia.wgsl).
+    while (iter + 4 <= u_budget) {
+      vec2 z4 = squarePlusC(squarePlusC(squarePlusC(squarePlusC(z))));
+      if (dot(z4, z4) > 4.0) { break; }
+      z = z4;
+      iter += 4;
+    }
   }
 
-  if (!escaped) {
-    outColor = vec4(0.0, 0.0, 0.0, 1.0);
-    return;
+  // The last few, one at a time, to find the iteration that escapes.
+  float mag2 = dot(z, z);
+  while (mag2 <= 4.0 && iter < u_budget) {
+    z = squarePlusC(z);
+    mag2 = dot(z, z);
+    iter++;
   }
+  return iter >= u_budget ? -1.0 : float(iter);
+}
 
-  // Smooth colouring, identical to the other backends (samples the LUT).
-  // Log-damped colour density — see julia.wgsl for the rationale.
-  float nu = log2(0.5 * log2(mag2));
-  float smoothIter = float(iter) + 1.0 - nu;
-  float t = 5.545 * log2(1.0 + smoothIter / 400.0);
-  outColor = vec4(texture(u_lut, vec2(t, 0.5)).rgb, 1.0);
+// Smooth iteration count: avoids discrete bands.
+float smoothCount(float iterations, float mag2) {
+  float nu = log2(0.5 * log2(mag2)); // log2(log2(|z|))
+  return iterations + 1.0 - nu;
+}
+
+// Colour of one sample, in linear light. Black inside the set.
+vec3 shade(vec2 fragCoord) {
+  vec2 z;
+  float iterations = iterate(fragCoord, z);
+  if (iterations < 0.0) { return vec3(0.0); }
+  // Smooth count three iterations further out, log-damped colour density: see
+  // julia.wgsl for both.
+  float smoothIter = smoothCount(iterations, dot(z, z)) + u_colorShift;
+  if (u_unrolled) {
+    vec2 far = squarePlusC(squarePlusC(squarePlusC(z)));
+    smoothIter = smoothCount(iterations + 3.0, dot(far, far)) + u_colorShift;
+  }
+  float t = 5.545 * log2(1.0 + smoothIter / 400.0) + u_colorPhase;
+  vec3 rgb = textureLod(u_lut, vec2(t, 0.5), 0.0).rgb;
+  return mix(rgb / 12.92, pow((rgb + 0.055) / 1.055, vec3(2.4)), greaterThan(rgb, vec3(0.04045)));
+}
+
+vec3 encode(vec3 linear) {
+  return mix(
+    linear * 12.92,
+    1.055 * pow(linear, vec3(1.0 / 2.4)) - 0.055,
+    greaterThan(linear, vec3(0.0031308))
+  );
+}
+
+void main() {
+  vec3 sum = vec3(0.0);
+  for (int j = 0; j < u_samples; j++) {
+    for (int i = 0; i < u_samples; i++) {
+      vec2 sub = (vec2(float(i), float(j)) + 0.5) / float(u_samples) - 0.5;
+      sum += shade(gl_FragCoord.xy + sub);
+    }
+  }
+  outColor = vec4(encode(sum / float(u_samples * u_samples)), 1.0);
 }

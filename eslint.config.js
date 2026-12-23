@@ -3,7 +3,7 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist", "node_modules", ".venv", "artifacts", "paper", "cuda"] },
+  { ignores: ["dist", "node_modules", "output", "tmp", ".venv", "artifacts", "paper", "cuda"] },
   js.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
   {
@@ -21,8 +21,20 @@ export default tseslint.config(
     },
   },
   {
-    // Config files are plain JS outside the TypeScript project.
-    files: ["*.config.js"],
+    // Plain JS outside the TypeScript projects.
+    files: ["*.config.js", "scripts/gpu/*.mjs"],
     ...tseslint.configs.disableTypeChecked,
+  },
+  {
+    files: ["scripts/gpu/*.mjs"],
+    languageOptions: {
+      globals: {
+        console: "readonly",
+        fetch: "readonly",
+        process: "readonly",
+        setTimeout: "readonly",
+        WebSocket: "readonly",
+      },
+    },
   },
 );

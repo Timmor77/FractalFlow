@@ -24,18 +24,23 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "npm run typecheck && vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc",
+    "typecheck": "tsc && tsc -p scripts/gpu",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "npm run typecheck && npm run lint && npm run format:check && npm test"
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm test",
+    "gpu:validate": "node scripts/gpu/run.mjs validate",
+    "gpu:certify": "node scripts/gpu/run.mjs certify",
+    "gpu:bench": "node scripts/gpu/run.mjs bench",
+    "browser:validate": "node scripts/gpu/browser.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.12",
     "@webgpu/types": "^0.1.71",
     "eslint": "^10.15.0",
     "prettier": "^3.10.1",
