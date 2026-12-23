@@ -5,6 +5,7 @@
 
 import type { FramePlan } from "../../src/core/planner";
 import { JUMP_DEGREE } from "../../src/core/jump";
+import { shadeLadder } from "./ladderShader";
 
 const f = Math.fround;
 
@@ -12,18 +13,26 @@ export type ShadedPixel = { escaped: boolean; count: number; proved: boolean };
 
 export function shadePixel(
   plan: FramePlan,
-  c: { x: number; y: number },
   image: { width: number; height: number },
   px: number,
   py: number,
 ): ShadedPixel {
   const { width, height } = image;
-  const cx = f(c.x);
-  const cy = f(c.y);
   const x0 = f(f(px + 0.5 - f(0.5 * width)) / height);
   const y0 = f(f(py + 0.5 - f(0.5 * height)) / height);
-  const qx = f(f(x0 * f(plan.perHeight)) + f(plan.offsetX));
-  const qy = f(f(-y0 * f(plan.perHeight)) + f(plan.offsetY));
+  const sx = f(plan.stepX);
+  const sy = f(plan.stepY);
+  const qx = f(f(f(x0 * sx) - f(-y0 * sy)) + f(plan.offsetX));
+  const qy = f(f(f(x0 * sy) + f(-y0 * sx)) + f(plan.offsetY));
+
+  if (plan.ladder !== null) {
+    const { escaped, count } = shadeLadder(plan, qx, qy);
+    return { escaped, count, proved: false };
+  }
+
+  // In the parameter plane each pixel has its own c.
+  const cx = f(f(plan.cx) + f(qx * f(plan.parameterRadius)));
+  const cy = f(f(plan.cy) + f(qy * f(plan.parameterRadius)));
 
   const a = new Float32Array(plan.jump.coefficients);
   let x = a[2 * JUMP_DEGREE];
@@ -33,6 +42,8 @@ export function shadePixel(
     y = f(f(f(x * qy) + f(y * qx)) + a[2 * k + 1]);
     x = re;
   }
+  x = f(x * 2 ** plan.jump.exponent);
+  y = f(y * 2 ** plan.jump.exponent);
 
   for (let i = 0; i < plan.budget; i++) {
     const mag2 = f(f(x * x) + f(y * y));

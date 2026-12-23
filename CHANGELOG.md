@@ -6,12 +6,32 @@ Notable changes to FractalFlow. The format follows
 
 ## Unreleased (2.0.0)
 
-A new engine: the cost of a frame no longer depends on the depth, and the zoom goes
-from 1e-20 to 1e-1000. The method, its proof and its sources are in
-[docs/depth-free-zoom.md](docs/depth-free-zoom.md).
+A new engine: the cost of a frame no longer depends on the depth, the depth no longer
+has a limit, and the Mandelbrot set can be explored anywhere. The methods, their proofs and
+their sources are in [docs/depth-free-zoom.md](docs/depth-free-zoom.md),
+[docs/infinite-zoom.md](docs/infinite-zoom.md) and [docs/anywhere.md](docs/anywhere.md).
 
 ### Added
 
+- **A zoom without a bottom** (`src/core/descent.ts`). When its coordinates grow long the
+  camera is pushed forward along its orbit, where the same picture is seen from short
+  ones. The dive never ends, at a constant cost, and zooming out retraces the way.
+- **Straight to any depth**, up to 10^-(10^1000): around a fixed point any number of turns
+  is one formula, evaluated in arbitrary precision. A googolplex takes 10 to 50 ms.
+- **The Mandelbrot set, anywhere**, small copies included, by hand down to 1e-1050 and
+  further (`src/core/ladder.ts`). Next to a small copy the orbits come back close to 0 again
+  and again; each of these passages is now one polynomial, picked by scale, whether it
+  takes ten iterations or ten million. Inside a copy the shaders iterate the Mandelbrot set
+  itself, one turn of the period at a time.
+- **Nearest mini-Mandelbrot** (`M`): finds its period, computes its centre to as many digits
+  as it takes, and flies there. **Dives** go from small copy to small copy, looked for in a
+  worker.
+- Where no copy is near, the camera crosses over at 1e-1050 to the Julia set that the
+  Mandelbrot set resembles there, and goes on without a bottom.
+- **Relief** (`L`): the picture lit as a landscape. It travels in links.
+- **`.kfr` files**, the locations of Kalles Fraktaler and others, open when dropped on the
+  page.
+- `npm run gpu:scenes` times such files from a cold start, in 4K.
 - **The polynomial jump** (`src/core/jump.ts`). For a Julia set the first iterations of
   a whole view are one polynomial of the pixel's position. The CPU follows its
   coefficients with a proven bound on the truncation (at most 0.001 pixel); the shaders
@@ -20,16 +40,15 @@ from 1e-20 to 1e-1000. The method, its proof and its sources are in
   previous engine.
 - **Arbitrary precision** for the camera, the reference orbit and the links, on
   `BigInt`. The orbit uses the bits each step needs, no more.
-- **Dive**: an autopilot that finds a point of the Julia set in the view and zooms
-  towards it, and a **depth slider** that goes straight to any depth.
+- **Dive**: an autopilot that finds a point of the set in the view and zooms towards it.
 - **Interior trap**: for a `c` with an attracting cycle, interior pixels are proved
   interior and stop there (27 times faster on a view of the rabbit).
 - **Supersampling**: 4 then 16 samples per pixel once the view is still, 4 in motion
   when the GPU can afford it, 9 in exported images.
 - **Shadowing certificate** (`npm run gpu:certify`): for each sampled pixel, an exact
   point whose true orbit gives the value drawn, and its distance to the pixel.
-- Ten validation views down to 1e-1000 with references in exact integers
-  (`validation/`, `scripts/deep_reference.py`).
+- Twenty-two validation views, eleven of them of the Mandelbrot set, down to 1e-10000, with
+  references in exact integers (`validation/`, `scripts/deep_reference.py`).
 - `npm run browser:validate` runs both shaders in headless Chrome against the references,
   on the GPU or in software. **CI runs it on every push**: until now a typo in a shader
   passed every check.
@@ -37,6 +56,11 @@ from 1e-20 to 1e-1000. The method, its proof and its sources are in
 
 ### Changed
 
+- The validation looks at whether a pixel shows something found within a pixel of there, and
+  at the median of the signed errors, instead of how many iterations it is off: around a
+  small copy the counts are in the tens of thousands, and change by dozens from one pixel
+  to the next. The raw output keeps the whole count and its fraction apart, which a float32
+  cannot hold together.
 - **WebGL2 runs the same algorithm to the same depth.** Its double-single arithmetic,
   the start-up probe for it and the 1e-4 / 1e-13 floors are gone.
 - Colours are measured from the depth of the view, so deep views keep the contrast of

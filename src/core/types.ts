@@ -3,6 +3,7 @@
 // other backend nor on camera internals.
 
 import type { BigComplex } from "./fixedPoint";
+import type { Parameter } from "./parameter";
 
 // Snapshot of the camera + parameters for ONE frame.
 // Pure data: core/planner.ts turns it into what the shaders need.
@@ -18,9 +19,21 @@ export type ViewState = {
   // orbit, since it will still be in view later. Only a hint.
   focus?: BigComplex;
 
-  // c parameter of the Julia set (constant across the whole image).
+  // The camera may have moved forward along the orbit (core/descent.ts): the
+  // picture is then turned by this angle with respect to its coordinates, and
+  // every point escapes this many iterations later than they say.
+  angle?: number;
+  iterationsBefore?: bigint;
+
+  // c parameter of the Julia set (constant across the whole image). `exactC`
+  // gives it to more digits when it is not a pair of float64s.
   cx: number;
   cy: number;
+  exactC?: Parameter;
+
+  // True for a view of the Mandelbrot set: the centre is then a value of c, and
+  // each pixel iterates with its own. cx and cy are not used.
+  parameterPlane?: boolean;
 
   // Cap on the total iteration count, counted from the pixel's own starting
   // point. Only the validation sets it, to match its references.
@@ -28,6 +41,9 @@ export type ViewState = {
 
   // Side of the grid of samples averaged in each pixel. Default: 1.
   sampleGrid?: number;
+
+  // Strength of the light that shows the picture as a relief. Default: 0, none.
+  relief?: number;
 
   // Colour lookup table (256×1 RGBA LUT) built by main.ts from the selected
   // palette. The backend uploads it as a texture; the reference only changes
@@ -58,6 +74,12 @@ export type RenderInfo = {
 
   // Iterations the polynomial jump replaced.
   jumped: number;
+
+  // Period of the small copy of the Mandelbrot set the view is about, 0 if none.
+  copyPeriod: number;
+
+  // True when the whole view escapes as one: a smooth colour, here and further down.
+  flat: boolean;
 };
 
 // Interface common to all render backends.

@@ -16,6 +16,41 @@ export function exactFixed(value: number, bits: number): bigint {
   return (BigInt(integer) << BigInt(bits)) >> BigInt(exponent);
 }
 
+// The same for the Mandelbrot set: z starts from 0 and c is the pixel. The centre
+// is a value of c, the view 2^log2Scale high.
+export function exactMandelbrotPixel(
+  center: BigComplex,
+  log2Scale: number,
+  image: { width: number; height: number },
+  px: number,
+  py: number,
+  maxIterations: number,
+  bits: number,
+): ExactPixel {
+  const { width, height } = image;
+  const shift = BigInt(bits - center.bits);
+  const whole = Math.floor(log2Scale);
+  const scale = exactFixed(2 ** (log2Scale - whole), 200) << BigInt(bits - 200);
+  const place = (v: number): bigint => ((scale * BigInt(v)) / BigInt(2 * height)) >> BigInt(-whole);
+  const cx = (center.x << shift) + (whole > 0 ? 0n : place(2 * px + 1 - width));
+  const cy = (center.y << shift) + (whole > 0 ? 0n : place(height - 2 * py - 1));
+  const down = BigInt(bits);
+  const four = 4n << down;
+  let x = 0n;
+  let y = 0n;
+  for (let n = 0; n < maxIterations; n++) {
+    const xx = (x * x) >> down;
+    const yy = (y * y) >> down;
+    if (xx + yy > four) {
+      const mag2 = Number((xx + yy) >> BigInt(bits - 60)) / 2 ** 60;
+      return { escaped: true, count: n + 1 - Math.log2(0.5 * Math.log2(mag2)) };
+    }
+    y = ((2n * x * y) >> down) + cy;
+    x = xx - yy + cx;
+  }
+  return { escaped: false, count: -1 };
+}
+
 export type ExactPixel = { escaped: boolean; count: number };
 
 // Smooth iteration count of pixel (px, py) of a width × height image of the view

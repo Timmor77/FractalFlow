@@ -7,8 +7,9 @@
 
 import type { Renderer, ViewState, RenderInfo, ImageSize, Tile } from "../../core/types";
 import type { FramePlan } from "../../core/planner";
-import { JumpPlanner } from "../../core/planner";
+import { describePlan, JumpPlanner } from "../../core/planner";
 import { MAX_DPR } from "../../core/config";
+import { RUNG_VEC4S } from "../../core/ladder";
 import vertexShaderSource from "./julia.vert.glsl?raw";
 import fragmentShaderSource from "./julia.frag.glsl?raw";
 
@@ -63,13 +64,24 @@ const UNIFORMS = [
   "resolution",
   "origin",
   "c",
+  "parameterRadius",
+  "parameterPlane",
+  "jumpExponent",
+  "kappa",
+  "coreUnit",
+  "corePeriod",
+  "core",
+  "rungs",
+  "rungScale",
+  "ladder",
   "offset",
-  "perHeight",
+  "step",
   "budget",
   "unrolled",
   "samples",
   "colorShift",
   "colorPhase",
+  "relief",
   "trap",
   "jump",
   "lut",
@@ -88,6 +100,10 @@ export class WebGLRenderer implements Renderer {
 
   // Last uploaded palette LUT: we only re-upload on change.
   private lastLut: Uint8Array | null = null;
+
+  // The ladder of core/ladder.ts, one rung per row, re-uploaded on change too.
+  private readonly ladderTexture: WebGLTexture;
+  private lastLadder: Float32Array | null = null;
 
   // Off-screen target for renderTile (export), created on first use.
   private tileTarget: {
@@ -136,7 +152,24 @@ export class WebGLRenderer implements Renderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 
+    // Read with texelFetch only: float textures need no extension for that.
+    this.ladderTexture = gl.createTexture()!;
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.ladderTexture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    this.uploadLadder(new Float32Array(RUNG_VEC4S * 4));
+
     this.resize();
+  }
+
+  private uploadLadder(data: Float32Array): void {
+    const gl = this.gl;
+    const rows = data.length / (RUNG_VEC4S * 4);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.ladderTexture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, RUNG_VEC4S, rows, 0, gl.RGBA, gl.FLOAT, data);
+    gl.activeTexture(gl.TEXTURE0);
   }
 
   public render(view: ViewState): RenderInfo {
@@ -145,7 +178,7 @@ export class WebGLRenderer implements Renderer {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     const plan = this.draw(view, this.canvas.width, this.canvas.height, 0, 0);
-    return { cpuMs: performance.now() - start, jumped: plan.jump.iterations };
+    return { cpuMs: performance.now() - start, ...describePlan(plan) };
   }
 
   // One tile of a larger image, as tightly packed RGBA rows from the top (see
@@ -232,14 +265,35 @@ export class WebGLRenderer implements Renderer {
     gl.useProgram(this.program);
     gl.uniform2f(u.resolution, imageWidth, imageHeight);
     gl.uniform2f(u.origin, originX, originY);
-    gl.uniform2f(u.c, view.cx, view.cy);
+    gl.uniform2f(u.c, plan.cx, plan.cy);
+    gl.uniform1f(u.parameterRadius, plan.parameterRadius);
+    gl.uniform1i(u.parameterPlane, plan.parameterPlane ? 1 : 0);
+    gl.uniform1i(u.jumpExponent, plan.jump.exponent);
+    const { ladder } = plan;
+    gl.uniform1i(u.ladder, 2);
+    gl.uniform1i(u.rungs, ladder?.count ?? 0);
+    if (ladder !== null) {
+      if (ladder.data !== this.lastLadder) {
+        this.uploadLadder(ladder.data);
+        this.lastLadder = ladder.data;
+      }
+      const { kappa, core, scale } = ladder;
+      gl.uniform1f(u.rungScale, scale);
+      gl.uniform3f(u.kappa, kappa.x, kappa.y, kappa.e);
+      gl.uniform1i(u.corePeriod, core?.period ?? 0);
+      if (core !== null) {
+        gl.uniform3f(u.coreUnit, core.unit.x, core.unit.y, core.unit.e);
+        gl.uniform4f(u.core, core.c.x, core.c.y, core.slope.x, core.slope.y);
+      }
+    }
     gl.uniform2f(u.offset, plan.offsetX, plan.offsetY);
-    gl.uniform1f(u.perHeight, plan.perHeight);
+    gl.uniform2f(u.step, plan.stepX, plan.stepY);
     gl.uniform1i(u.budget, plan.budget);
     gl.uniform1i(u.unrolled, plan.unrolled ? 1 : 0);
     gl.uniform1i(u.samples, view.sampleGrid ?? 1);
     gl.uniform1f(u.colorShift, plan.colorShift);
     gl.uniform1f(u.colorPhase, plan.colorPhase);
+    gl.uniform1f(u.relief, view.relief ?? 0);
     gl.uniform3f(u.trap, trap?.x ?? 0, trap?.y ?? 0, trap === null ? 0 : trap.radius ** 2);
     gl.uniform2fv(u.jump, new Float32Array(plan.jump.coefficients));
 

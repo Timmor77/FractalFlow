@@ -17,6 +17,13 @@ import python from "../scripts/reference_julia.py?raw";
 import perturbation from "../src/bench/baseline/perturbation.wgsl?raw";
 import { INTERIOR } from "../src/bench/compare";
 import { JUMP_DEGREE } from "../src/core/jump";
+import {
+  FIRST_RUNG,
+  ITERATION_SPLIT,
+  RUNG_DEGREES,
+  RUNG_STEP,
+  RUNG_VEC4S,
+} from "../src/core/ladder";
 
 const SOURCES = { wgsl, glsl, cuda, python };
 
@@ -30,8 +37,8 @@ describe("shared rendering constants", () => {
 
   it("uses the same log-damped colour density everywhere", () => {
     // t = 5.545 * log2(1 + smoothIter / 400)
-    expect(SOURCES.wgsl).toContain("5.545 * log2(1.0 + smoothIter / 400.0)");
-    expect(SOURCES.glsl).toContain("5.545 * log2(1.0 + smoothIter / 400.0)");
+    expect(SOURCES.wgsl).toContain("5.545 * log2(1.0 + height / 400.0)");
+    expect(SOURCES.glsl).toContain("5.545 * log2(1.0 + height / 400.0)");
     expect(SOURCES.cuda).toContain("5.545f * log2f(1.0f + si / 400.0f)");
     expect(SOURCES.python).toContain("5.545 * math.log2(1.0 + si / 400.0)");
   });
@@ -60,7 +67,7 @@ describe("shared rendering constants", () => {
   it("marks interior pixels with the same sentinel in every raw output", () => {
     // The raw escape-time grids are compared across implementations: a pixel
     // that never escapes must carry the same value in all of them.
-    expect(SOURCES.wgsl).toContain("select(-1.0, count, pixel.escaped)");
+    expect(SOURCES.wgsl).toContain("select(vec4f(-1.0, 0.0, 0.0, 1.0), count, pixel.escaped)");
     expect(SOURCES.cuda).toContain("#define INTERIOR_SENTINEL (-1.0f)");
     expect(SOURCES.python).toContain("INTERIOR = -1.0");
     expect(INTERIOR).toBe(-1);
@@ -83,18 +90,41 @@ describe("shared rendering constants", () => {
     // The two shaders are meant to be the same program: same steps, same tests,
     // in the same order.
     const steps = (source: string): string[] =>
-      source.match(/z[1-4]? = [^;]*squarePlusC[^;]*;|dot\(z4, z4\) > 4\.0|trapped\(z[1-4]\)/g) ??
+      source.match(/[zv][1-4]? = [^;]*squarePlusC[^;]*;|dot\(z4, z4\) > 4\.0|trapped\(z[1-4]\)/g) ??
       [];
-    expect(steps(SOURCES.wgsl).length).toBe(12);
+    expect(steps(SOURCES.wgsl).length).toBe(22);
     expect(steps(SOURCES.glsl)).toEqual(steps(SOURCES.wgsl));
+  });
+
+  it("reads the ladder the way it is packed", () => {
+    for (const [source, integer, float] of [
+      [SOURCES.wgsl, "const", "const"],
+      [SOURCES.glsl, "const int", "const float"],
+    ]) {
+      expect(source).toContain(`${integer} FIRST_RUNG = ${FIRST_RUNG};`);
+      expect(source).toContain(`${integer} RUNG_STEP = ${RUNG_STEP};`);
+      expect(source).toContain(`${float} NEAR2 = ${2 ** FIRST_RUNG};`);
+    }
+    // The first rung is for |w|² < NEAR2, and a rung is found by two shifts.
+    expect(RUNG_STEP).toBe(4);
+    expect(SOURCES.wgsl).toContain(`const RUNG_VEC4S = ${RUNG_VEC4S}u;`);
+    expect(SOURCES.wgsl).toContain(`const ITERATION_SPLIT = ${ITERATION_SPLIT}.0;`);
+    expect(SOURCES.glsl).toContain(`const int ITERATION_SPLIT = ${ITERATION_SPLIT};`);
+    let first = 1;
+    for (const degree of RUNG_DEGREES) {
+      expect(SOURCES.wgsl).toContain(`rungPart(row + ${first}u, ${degree}, x)`);
+      expect(SOURCES.glsl).toContain(`rungPart(j, ${first}, ${degree}, x)`);
+      first += Math.ceil((degree + 1) / 2);
+    }
+    expect(first).toBe(RUNG_VEC4S);
   });
 
   it("tests escape before advancing, wherever one iteration runs at a time", () => {
     // An escape test placed after the update shifts every smooth iteration
     // count by one; the fallback shader shipped that way once.
     const bodies: [string, string, RegExp][] = [
-      [SOURCES.wgsl, "var mag2 = dot(z, z);", /z = squarePlusC\(z\);/],
-      [SOURCES.glsl, "float mag2 = dot(z, z);", /z = squarePlusC\(z\);/],
+      [SOURCES.wgsl, "var mag2 = dot(z, z);", /z = squarePlusC\(z, c\);/],
+      [SOURCES.glsl, "float mag2 = dot(z, z);", /z = squarePlusC\(z, c\);/],
       [SOURCES.cuda, "while (iter < maxIter)", /double ndx =/],
       [perturbation, "loop {", /let ndx =/],
     ];

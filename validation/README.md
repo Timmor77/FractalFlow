@@ -2,11 +2,12 @@
 
 Everything here can be regenerated from the repository. The views of the technical
 report (down to 1e-20) live in [`paper/data/validation`](../paper/data/validation);
-this directory adds ten deeper ones, down to 1e-1000.
+this directory adds twenty-two deeper ones, down to 1e-10000, eleven of them of the
+Mandelbrot set, seven of those next to small copies of it.
 
 | File | Content | Made by |
 |---|---|---|
-| `cases.json` | the ten views: centre (up to 1040 digits), depth, `c`, iteration cap | `scripts/deep_reference.py --cases` |
+| `cases.json` | the views: centre (up to 10,040 digits), depth, `c`, iteration cap | `scripts/deep_reference.py --cases` |
 | `references/*.f32` | smooth iteration count of every pixel, iterated directly in exact integers; little-endian float32, -1 for interior | `scripts/deep_reference.py` |
 | `spiral.json` | centre of the benchmark's spiral scene | copied from the case `spiral_1000` |
 | `results/*.csv` | what one machine measured: validation, certificate, benchmark | `npm run gpu:*` |
@@ -14,8 +15,17 @@ this directory adds ten deeper ones, down to 1e-1000.
 ## The three questions
 
 **Is the shader right?** `npm run browser:validate` opens `/?validate` in Chrome and
-compares the escape time of every pixel of sixteen views with the references, for
-WebGPU, then WebGL2 with WebGPU. Add `-- --software` to run it without a GPU.
+compares the escape time of every pixel of 37 views with the references, for WebGPU,
+then WebGL2 with WebGPU. The deepest ones are drawn twice, from their own coordinates and
+(\*) by a camera pushed along the orbit, as the endless zoom does. Those of the Mandelbrot
+set around a branch point are drawn as such and (†) as the Julia set the camera would cross
+over to. Add `-- --software` to run it without a GPU.
+
+A view passes when three numbers are small: the share of pixels on the wrong side of the
+boundary; the share of *misplaced* ones, whose value is nowhere to be found in the reference
+within a pixel of there; and the *bias*, the median of the signed errors, which anything
+systematic would move ([`compare.ts`](../src/bench/compare.ts)).
+
 `npm run gpu:validate` does the WebGPU part without a browser, through
 [Dawn](https://dawn.googlesource.com/dawn). The `gpu:*` scripts need it once:
 `npm install --no-save webgpu` (130 MB, hence not a dependency of the project).
@@ -27,7 +37,8 @@ it computes, with exact inverse branches, a point whose *true* orbit gives the v
 in the picture, then checks that point by direct iteration in exact integers, and
 reports how far it is from the centre of the pixel.
 
-**What does depth cost?** `npm run gpu:bench` times the same views at increasing
+**What does depth cost?** `npm run gpu:scenes -- <directory>` times `.kfr` scenes from
+nothing, in 4K ([results](../docs/anywhere.md#time)). `npm run gpu:bench` times the same views at increasing
 depth with this engine and with the version 1 engine, on the same GPU.
 
 ## References

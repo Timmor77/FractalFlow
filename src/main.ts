@@ -12,20 +12,21 @@
 import "./style.css";
 
 import { Viewport } from "./core/viewport";
+import { MisiurewiczPoint } from "./core/parameter";
+import { PlanePoint } from "./core/crossing";
+import { ScoutClient } from "./core/scoutClient";
 import { FrameLoop } from "./core/frameLoop";
 import { Refinement } from "./core/refinement";
-import { findLanding } from "./core/landing";
-import { offsetInUnits } from "./core/fixedPoint";
-import type { BigComplex } from "./core/fixedPoint";
 import { serializeState, parseState } from "./core/urlState";
 import { downloadBlob } from "./core/download";
+import { parseKfr } from "./core/kfr";
 import type { Renderer, ViewState } from "./core/types";
 import {
   DEFAULT_C,
   EXPORT_SAMPLE_GRID,
   INTRO_DURATION_MS,
   INTRO_START_SCALE,
-  VALIDATED_MIN_LOG2_SCALE,
+  RELIEF,
 } from "./core/config";
 import { attachControls, shouldIgnoreShortcut } from "./controls/controls";
 import { exportPng } from "./export/exportImage";
@@ -44,7 +45,7 @@ function makeCanvas(): HTMLCanvasElement {
   canvas.setAttribute("role", "img");
   canvas.setAttribute(
     "aria-label",
-    "Julia set fractal. Drag or use the arrow keys to pan, scroll or press plus and minus to zoom.",
+    "Julia or Mandelbrot set. Drag or use the arrow keys to pan, scroll or press plus and minus to zoom.",
   );
   return canvas;
 }
@@ -97,6 +98,7 @@ async function startApp(): Promise<void> {
   // UI-driven state (the renderer knows nothing about it, it receives a ViewState).
   const currentC = { x: DEFAULT_C.x, y: DEFAULT_C.y }; // c parameter (picked on the map)
   let paletteIndex = DEFAULT_PALETTE; // selected colour palette
+  let relief = false; // light on the picture
 
   // LUT of each palette, built once (stable references: the backend only
   // re-uploads the texture when the palette changes).
@@ -108,9 +110,14 @@ async function startApp(): Promise<void> {
       center: viewport.center,
       log2Scale: viewport.log2Scale,
       focus: viewport.focus,
-      cx: currentC.x,
-      cy: currentC.y,
+      angle: viewport.angle,
+      iterationsBefore: viewport.iterationsBefore,
+      cx: viewport.parameter.x,
+      cy: viewport.parameter.y,
+      exactC: viewport.parameter,
+      parameterPlane: viewport.inParameterPlane,
       paletteLut: paletteLuts[paletteIndex],
+      relief: relief ? RELIEF : 0,
       sampleGrid,
     };
   }
@@ -123,6 +130,9 @@ async function startApp(): Promise<void> {
     now: () => performance.now(),
   });
 
+  // Whether the last frame was one smooth colour.
+  let flat = false;
+
   // Draws one frame at the given fraction of the full resolution.
   function drawFrame(resolution: number): void {
     refinement.cancel();
@@ -130,19 +140,21 @@ async function startApp(): Promise<void> {
     const moving = loop.isMoving;
     const grid = moving && resolution === 1 ? refinement.motionGrid : 1;
     const info = renderer.render(buildView(grid));
+    flat = info.flat;
 
     stats.update({
       backend: renderer.name,
       cpuMs: info.cpuMs,
       fps: loop.fps,
-      jumped: info.jumped,
-      centerX: viewport.getCenterXNumber(),
-      centerY: viewport.getCenterYNumber(),
-      log2Scale: viewport.log2Scale,
-      zoomLevel: viewport.getZoomLevel(),
-      atMaxDepth: viewport.isAtMaxDepth(),
+      skipped: viewport.iterationsBefore + BigInt(info.jumped),
+      copyPeriod: info.copyPeriod,
+      center: viewport.isUnderway
+        ? null
+        : { x: viewport.getCenterXNumber(), y: viewport.getCenterYNumber() },
+      depth: viewport.depth,
+      angle: viewport.angle,
     });
-    panel.setDepth(-viewport.log2Scale * Math.log10(2));
+    panel.setDepth(viewport.depth);
     panel.setDiving(viewport.isDiving);
   }
 
@@ -169,6 +181,16 @@ async function startApp(): Promise<void> {
       cx: currentC.x,
       cy: currentC.y,
       palette: paletteIndex,
+      relief,
+      pushed: viewport.isUnderway
+        ? {
+            gained: viewport.gained,
+            angle: viewport.angle,
+            iterations: viewport.iterationsBefore,
+          }
+        : null,
+      mandelbrot: viewport.fractal === "mandelbrot",
+      crossing: viewport.crossing,
     });
     // replaceState: updates the URL without pushing history or scrolling.
     history.replaceState(null, "", `#${state}`);
@@ -179,12 +201,26 @@ async function startApp(): Promise<void> {
     if (state === null) {
       return false;
     }
-    viewport.setView(state.center, state.log2Scale);
     // c and the palette are optional in a link: absent, the current ones stay.
+    // c comes first: the camera follows the dynamics of its set.
     if (state.c !== null) {
       currentC.x = state.c.x;
       currentC.y = state.c.y;
+      viewport.setParameter(state.c.x, state.c.y);
     }
+    viewport.fractal = state.mandelbrot ? "mandelbrot" : "julia";
+    const { crossing } = state;
+    viewport.setView(
+      state.center,
+      state.log2Scale,
+      state.pushed ?? undefined,
+      crossing === null
+        ? undefined
+        : crossing.point !== undefined
+          ? PlanePoint.fromDigits(crossing.point)
+          : new MisiurewiczPoint(crossing.x, crossing.y, crossing.preperiod),
+    );
+    relief = state.relief;
     if (state.palette !== null) {
       paletteIndex = state.palette;
     }
@@ -242,10 +278,10 @@ async function startApp(): Promise<void> {
   // The message is only shown when hitting the limit while zooming IN: blocked
   // at max zoom-out, we say nothing (it would be misleading).
   function applyZoomResult(result: "zoom" | "blocked", zoomingIn: boolean): void {
+    if (zoomingIn && (flat || result === "blocked")) {
+      toast.show("Nothing more to see here: aim at the edge of the set");
+    }
     if (result === "blocked") {
-      if (zoomingIn) {
-        toast.show("Maximum depth reached");
-      }
       return;
     }
     loop.startAnimation();
@@ -267,63 +303,79 @@ async function startApp(): Promise<void> {
     applyZoomResult(viewport.nudgeZoomByFactor(midX, midY, rect, factor), factor < 1);
   }
 
-  // --- Going deep on purpose: the dive and the depth slider ---
-  // Both need a point of the Julia set to aim at, or there would be nothing to
-  // see at the bottom. One is found in the current view and kept for as long as
-  // it stays in view, so moving the slider back and forth revisits one place.
-  let landing: { point: BigComplex; cx: number; cy: number } | null = null;
+  // --- Going deep on purpose: the dive, the small copies, the chosen depth ---
+  // All aim at a point of the set, found in the current view: anywhere else there would
+  // be nothing to see on the way. In the Mandelbrot set it takes a search, which at
+  // great depth lasts seconds: a worker does it while the picture stays alive.
+  const nothingHere = "Nothing to dive into here: move to the edge of the set";
+  const aspectRatio = (): number => canvas.clientWidth / canvas.clientHeight;
+  const scouts = new ScoutClient();
+  viewport.scoutService = (request, done) => void scouts.scout(request).then(done);
 
-  function landingInView(): BigComplex | null {
-    // Inside the view on every screen shape, and away from its edges.
-    const radius = 0.4 * Math.min(1, canvas.clientWidth / canvas.clientHeight);
-    if (landing !== null && landing.cx === currentC.x && landing.cy === currentC.y) {
-      const offset = offsetInUnits(landing.point, viewport.center, viewport.log2Scale);
-      if (Math.hypot(offset.x, offset.y) <= radius) {
-        return landing.point;
-      }
+  // Waits for a search made from the current view, unless the user moves on.
+  async function search<T>(question: Promise<T | null>, use: (answer: T) => void): Promise<void> {
+    const { center, log2Scale } = viewport;
+    const slow = window.setTimeout(() => toast.show("Looking for a way down…", 60_000), 250);
+    const answer = await question;
+    clearTimeout(slow);
+    toast.hide();
+    if (viewport.center !== center || viewport.log2Scale !== log2Scale) {
+      return;
     }
-    const point = findLanding({
-      center: viewport.center,
-      log2Scale: viewport.log2Scale,
-      radius,
-      cx: currentC.x,
-      cy: currentC.y,
-      bits: Math.ceil(-VALIDATED_MIN_LOG2_SCALE) + 64,
-    });
-    if (point === null) {
-      toast.show("Nothing to dive into here: move to the edge of the set");
-      return null;
+    if (answer === null) {
+      toast.show(nothingHere);
+      return;
     }
-    landing = { point, cx: currentC.x, cy: currentC.y };
-    return point;
+    use(answer);
+    loop.startAnimation();
   }
 
   function toggleDive(): void {
     stopIntro?.();
-
     if (viewport.isDiving) {
       viewport.stopDive();
-      panel.setDiving(false);
       requestRender();
-      return;
-    }
-    if (viewport.isAtMaxDepth()) {
-      toast.show("Maximum depth reached");
-      return;
-    }
-    const target = landingInView();
-    if (target !== null) {
-      viewport.startDive(target);
+    } else if (viewport.inParameterPlane) {
+      const request = viewport.scoutRequest(aspectRatio());
+      void search(scouts.scout(request), (find) => viewport.diveTo(find));
+    } else if (viewport.startDive(aspectRatio())) {
       loop.startAnimation();
+    } else {
+      toast.show(nothingHere);
     }
   }
 
-  function goToDepth(depth: number): void {
+  function visitCopy(): void {
     stopIntro?.();
-    const target = landingInView();
-    if (target !== null) {
-      viewport.setView(target, -depth * Math.log2(10), target);
+    if (viewport.fractal !== "mandelbrot") {
+      return;
     }
+    if (!viewport.inParameterPlane) {
+      toast.show("No small copies this deep: the view is one of a Julia set now");
+      return;
+    }
+    viewport.stopDive();
+    const request = viewport.scoutRequest(aspectRatio());
+    void search(scouts.nearestCopy(request), (find) => viewport.visit(find));
+  }
+
+  function goToDepth(depth: bigint): void {
+    stopIntro?.();
+    if (viewport.isPlaneDepth(depth)) {
+      const request = viewport.descentRequest(depth, aspectRatio());
+      requestRender();
+      void search(scouts.descend(request), (place) => viewport.arrive(place, request.target));
+      return;
+    }
+    if (!viewport.goToDepth(depth, aspectRatio())) {
+      toast.show(nothingHere);
+    }
+    requestRender();
+  }
+
+  function setRelief(on: boolean): void {
+    relief = on;
+    panel.setRelief(on);
     requestRender();
   }
 
@@ -334,6 +386,12 @@ async function startApp(): Promise<void> {
   const panel = createControlPanel({
     initialPalette: paletteIndex,
     initialC: currentC,
+    initialFractal: viewport.fractal,
+    onSelectFractal: (fractal) => {
+      stopIntro?.();
+      viewport.setFractal(fractal);
+      requestRender();
+    },
     onSelectPalette: (index) => {
       paletteIndex = index;
       requestRender();
@@ -341,10 +399,16 @@ async function startApp(): Promise<void> {
     onPickC: (cx, cy) => {
       currentC.x = cx;
       currentC.y = cy;
+      if (viewport.setParameter(cx, cy)) {
+        toast.show("Another set: back to the surface");
+      }
       requestRender();
     },
+    initialRelief: relief,
+    onToggleRelief: () => setRelief(!relief),
     onPickDepth: goToDepth,
     onToggleDive: toggleDive,
+    onVisitCopy: visitCopy,
     onSave: () => void saveImage(),
     onCancelSave: () => exportAbort?.abort(),
     onReset: () => {
@@ -397,20 +461,57 @@ async function startApp(): Promise<void> {
     requestAnimationFrame(step);
   }
 
+  // --- Locations of other programs: a .kfr file dropped on the page ---
+  async function openLocation(file: File): Promise<void> {
+    const location = file.size < 1_000_000 ? parseKfr(await file.text()) : null;
+    if (location === null) {
+      toast.show("Not a location: drop a .kfr file, as saved by Kalles Fraktaler", 4000);
+      return;
+    }
+    stopIntro?.();
+    scouts.cancel();
+    viewport.setFractal("mandelbrot");
+    viewport.arrive(location.center, location.log2Scale);
+    panel.setFractal("mandelbrot");
+    requestRender();
+  }
+  window.addEventListener("dragover", (event) => event.preventDefault());
+  window.addEventListener("drop", (event) => {
+    event.preventDefault();
+    const file = event.dataTransfer?.files[0];
+    if (file !== undefined) {
+      void openLocation(file);
+    }
+  });
+
   // --- Final wiring ---
   attachControls(canvas, viewport, requestRender, onWheel, onZoomBy);
   window.addEventListener("resize", requestRender);
 
-  // Shortcuts: S saves the image, Escape cancels a save in progress (ignored
-  // while typing or with Ctrl/Alt).
+  // Shortcuts: S saves the image, D dives, M goes to the next small copy of the
+  // Mandelbrot set, L switches the light; Escape cancels a save or a search in progress
+  // (ignored while typing or with Ctrl/Alt).
   window.addEventListener("keydown", (event) => {
     if (shouldIgnoreShortcut(event)) {
       return;
     }
-    if (event.key === "s" || event.key === "S") {
-      void saveImage();
-    } else if (event.key === "Escape") {
-      exportAbort?.abort();
+    switch (event.key.toLowerCase()) {
+      case "s":
+        void saveImage();
+        break;
+      case "d":
+        toggleDive();
+        break;
+      case "m":
+        visitCopy();
+        break;
+      case "l":
+        setRelief(!relief);
+        break;
+      case "escape":
+        exportAbort?.abort();
+        scouts.cancel();
+        break;
     }
   });
 
@@ -420,7 +521,9 @@ async function startApp(): Promise<void> {
     stopIntro?.();
     if (loadStateFromHash()) {
       panel.setC(currentC.x, currentC.y);
+      panel.setFractal(viewport.fractal);
       panel.setPalette(paletteIndex);
+      panel.setRelief(relief);
       requestRender();
     }
   });

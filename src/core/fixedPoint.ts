@@ -187,3 +187,18 @@ export function integerSqrt(value: bigint): bigint {
   }
   return root * root > value ? root - 1n : root;
 }
+
+// The square root of w with a non-negative real part, on the grid of w.
+export function principalRoot(w: BigComplex): BigComplex {
+  const bits = BigInt(w.bits);
+  const modulus = integerSqrt(w.x * w.x + w.y * w.y);
+  const ax = w.x < 0n ? -w.x : w.x;
+  const s = integerSqrt(((modulus + ax) << bits) >> 1n);
+  if (s === 0n) {
+    return { x: 0n, y: 0n, bits: w.bits };
+  }
+  const t = (w.y << bits) / (2n * s);
+  return w.x >= 0n
+    ? { x: s, y: t, bits: w.bits }
+    : { x: t < 0n ? -t : t, y: w.y < 0n ? -s : s, bits: w.bits };
+}

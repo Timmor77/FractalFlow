@@ -2,7 +2,8 @@
 
 No reference orbit, no perturbation, no series: every pixel is iterated on its own
 from its own coordinates, in fixed point on Python integers. It shares nothing with
-the renderer but the definition of a pixel and of the smooth iteration count.
+the renderer but the definition of a pixel and of the smooth iteration count. For the
+views of the Mandelbrot set each pixel iterates from 0 with its own c.
 
     uv run python scripts/deep_reference.py            # what is missing
     uv run python scripts/deep_reference.py --check    # re-derive all, compare
@@ -33,6 +34,9 @@ try:  # several times faster on thousands of bits; same integers, same results
 except ImportError:
     integer = int
 from mpmath import mp, mpc, mpf, nstr, sqrt
+
+# Python refuses to read integers longer than 4300 digits unless told otherwise.
+sys.set_int_max_str_digits(50_000)
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = ROOT / "validation" / "cases.json"
@@ -65,6 +69,7 @@ def render_row(job: tuple[dict, int, int]) -> list[float]:
     case, row, bits = job
     width, height, cap = case["width"], case["height"], case["max_iterations"]
     scale = integer((1 << bits) // 10 ** case["depth"])
+    mandelbrot = case.get("set") == "mandelbrot"
     cx, cy = fixed(case["c_re"], bits), fixed(case["c_im"], bits)
     x0 = fixed_decimal(case["center_re"], bits)
     y0 = fixed_decimal(case["center_im"], bits) + scale * (height - 2 * row - 1) // (2 * height)
@@ -73,6 +78,9 @@ def render_row(job: tuple[dict, int, int]) -> list[float]:
     for column in range(width):
         x = x0 + scale * (2 * column + 1 - width) // (2 * height)
         y = y0
+        if mandelbrot:
+            cx, cy = x, y
+            x = y = integer(0)
         count = INTERIOR
         for n in range(cap):
             xx = (x * x) >> bits
@@ -136,6 +144,7 @@ def make_cases() -> list[dict]:
         ("dendrite_20", "Critical point, dendrite", origin, dendrite, 20, 2000, 64, 2),
         ("dendrite_60", "Precritical point, dendrite", precritical, dendrite, 60, 2000, 64, 2),
         ("dendrite_400", "Critical point, dendrite", origin, dendrite, 400, 6000, 64, 2),
+        ("typical_10000", "Typical boundary point", typical, classic, 10000, 45000, 24, 1),
     ]
     cases = []
     for name, label, place, c, depth, cap, size, precision in table:
@@ -152,7 +161,111 @@ def make_cases() -> list[dict]:
                 precision=precision,
             )
         )  # fmt: skip
+
+    # The Mandelbrot set around Misiurewicz points, where its critical orbit lands on
+    # the fixed point alpha from the other side after `preperiod` iterations. The
+    # approximations come from src/core/parameter.ts; Newton's method does the rest.
+    for name, near, preperiod, depth, cap, size in [
+        ("mandelbrot_0", None, 0, 0, 4000, 64),
+        ("mandelbrot_10", (-0.7746808130282358, -0.13741680715479157), 27, 10, 4000, 64),
+        ("mandelbrot_100", (-0.10010920601566618, 0.9500892377298067), 30, 100, 6000, 64),
+        ("mandelbrot_1000", (-0.10010920601566618, 0.9500892377298067), 30, 1000, 20000, 32),
+    ]:
+        mp.dps = digits_for(depth, 1) + 80
+        c = misiurewicz(mpc(*near), preperiod) if near else mpc(-0.75, 0.1)
+        text = [
+            nstr(mpf(part), digits_for(depth, 1), min_fixed=-mp.inf, max_fixed=mp.inf)
+            for part in (c.real, c.imag)
+        ]
+        cases.append(
+            dict(
+                id=name, label="Mandelbrot set", set="mandelbrot", preperiod=preperiod,
+                center_re=text[0], center_im=text[1], depth=depth,
+                c_re=near[0] if near else 0.0, c_im=near[1] if near else 0.0,
+                max_iterations=cap, width=size, height=size, precision=1,
+            )
+        )  # fmt: skip
+
+    # Small copies of the Mandelbrot set, around which no Julia set will do. The digits
+    # given single out a nucleus, a c whose critical orbit is back at 0 after `period`
+    # iterations, found by src/core/scout.ts; Newton's method gives the others. A seat is a
+    # place of the copy, in its own coordinates.
+    # fmt: off
+    copies = [
+        ("copy_29", 197, 29, 8000, 64, None,
+         "-1.760142487682725482372609",
+         "0.020294374799207965363497"),
+        ("copy_55", 2314, 55, 92000, 64, None,
+         "-0.7762248409557230798701275992302233568053",
+         "-0.1290209756716254291822559648339907985908"),
+        ("copy_115", 2627, 115, 105000, 48, None,
+         "-0.10127556619193235710337060831024372611962087943127636188505960356698706896493",
+         "0.92967206172362410586899358101746972880713194710745871422335358872908185412348"),
+        ("copy_351", 31251, 351, 620000, 24, None,
+         "-1.76014248768272548237260962193852514644843511106098204314489516736056697325913"
+         "42921493426247419671509090079110242667745406521752576392622914308409089497392456"
+         "3524189871358936575318687464648403822183812658385826561518920529914",
+         "0.020294374799207965363497214873954994825184544251985610210825314154574443921495"
+         "71296999917930082314449426522093462840046268743781337351419627345554695617873468"
+         "922938215858918005010554405386666851953199650073970610126946999674"),
+        ("around_50", 972, 50, 20000, 64, None,
+         "-0.10127556619193235710337060831024372611962087943",
+         "0.92967206172362410586899358101746972880713194710"),
+        ("valley_33", 578, 33, 60000, 64, (-0.7746806, -0.1374168),
+         "-0.776224840955723079870127",
+         "-0.129020975671625429182255"),
+        # A copy inside a copy, 953 x 16: a scene of the benchmark kit of Fractadyne
+        # (github.com/WindySnowOwl/fractadyne, bench-kit/ladder, Apache-2.0).
+        ("nested_56", 15248, 56, 457440, 48, None,
+         "-0.028041054305504546698407770028983979272040987650834519580142592778",
+         "0.694892753899652385892994339498967288037376748673775568096867526931"),
+    ]
+    # fmt: on
+    for name, period, depth, cap, size, seat, near_re, near_im in copies:
+        mp.dps = 2 * depth + 80
+        c, scale = nucleus(mpc(near_re, near_im), period)
+        if seat:
+            c += mpc(*seat) / scale
+        text = [
+            nstr(mpf(part), digits_for(depth, 1), min_fixed=-mp.inf, max_fixed=mp.inf)
+            for part in (c.real, c.imag)
+        ]
+        cases.append(
+            dict(
+                id=name, label="Small copy of the Mandelbrot set", set="mandelbrot", preperiod=0,
+                period=period, center_re=text[0], center_im=text[1], depth=depth, c_re=0.0, c_im=0.0,
+                max_iterations=cap, width=size, height=size, precision=1,
+            )
+        )  # fmt: skip
     return cases
+
+
+def misiurewicz(c, preperiod: int):
+    """The root of z_m(c) + alpha(c) next to c, z_1 = c, z_{k+1} = z_k^2 + c."""
+    while True:
+        z, dz = c, mpc(1)
+        for _ in range(preperiod - 1):
+            z, dz = z * z + c, 2 * z * dz + 1
+        root = sqrt(1 - 4 * c)
+        step = (z + (1 - root) / 2) / (dz + 1 / root)
+        c -= step
+        if abs(step) < mpf(10) ** (-mp.dps * 3 // 5):
+            return c
+
+
+def nucleus(c, period: int):
+    """The root of z_p next to c, and the scale of the copy around it: the point c + d of
+    the plane is the point scale * d of the copy."""
+    while True:
+        z, dz, a = c, mpc(1), mpc(1)
+        for _ in range(period - 1):
+            a, dz, z = 2 * z * a, 2 * z * dz + 1, z * z + c
+        if abs(z) > 1:
+            raise ValueError(f"not enough digits to single out a nucleus of period {period}")
+        step = z / dz
+        c -= step
+        if abs(step) < mpf(10) ** (-mp.dps * 3 // 5):
+            return c, a * dz
 
 
 def main() -> int:

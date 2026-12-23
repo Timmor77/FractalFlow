@@ -4,17 +4,26 @@
 
 import { PALETTES, paletteGradientCss } from "./palettes";
 import { createMandelbrotPicker } from "./mandelbrotPicker";
-import { EXPORT_SIZES, DEFAULT_EXPORT_SIZE, VALIDATED_DEPTH } from "../core/config";
+import { EXPORT_SIZES, DEFAULT_EXPORT_SIZE } from "../core/config";
+import type { Depth } from "../core/depth";
+import { formatPowerOfTen, parseDepth } from "../core/depth";
+import type { FractalSet } from "../core/viewport";
 
 export type ControlPanelOptions = {
   initialPalette: number;
   initialC: { x: number; y: number };
+  initialFractal: FractalSet;
+  onSelectFractal: (fractal: FractalSet) => void;
   onSelectPalette: (index: number) => void;
   onPickC: (cx: number, cy: number) => void;
-  // Depth slider released on a view height of 10^-depth.
-  onPickDepth: (depth: number) => void;
+  initialRelief: boolean;
+  onToggleRelief: () => void;
+  // The user asked for a view height of 10^-depth.
+  onPickDepth: (depth: bigint) => void;
   // Dive button: starts the autopilot, or stops it.
   onToggleDive: () => void;
+  // Fly to the small copy of the Mandelbrot set nearest to the middle of the view.
+  onVisitCopy: () => void;
   // Save button: starts an export, or cancels the one in progress.
   onSave: () => void;
   onCancelSave: () => void;
@@ -39,13 +48,31 @@ export type ControlPanel = {
   // Syncs the display (fields + marker) with a c coming from outside
   // (e.g. restoring a shared link). Does not trigger onPickC.
   setC(cx: number, cy: number): void;
-  // Syncs the depth slider with the camera. Ignored while the user drags it.
-  setDepth(depth: number): void;
+  // Shows how deep the camera is.
+  setDepth(depth: Depth): void;
+  // Syncs the light switch. Does not trigger onToggleRelief.
+  setRelief(on: boolean): void;
   // Switches the dive button between "Dive" and "Stop".
   setDiving(diving: boolean): void;
+  // Syncs the choice of the set. Does not trigger onSelectFractal.
+  setFractal(fractal: FractalSet): void;
   // Syncs the active palette swatch. Does not trigger onSelectPalette.
   setPalette(index: number): void;
 };
+
+const FRACTAL_SETS: { id: FractalSet; label: string }[] = [
+  { id: "julia", label: "Julia" },
+  { id: "mandelbrot", label: "Mandelbrot" },
+];
+
+// Depths one click away.
+const DEPTH_PRESETS = [
+  { label: "100", text: "100", title: "A view height of 1e-100" },
+  { label: "1000", text: "1000", title: "A view height of 1e-1000" },
+  { label: "million", text: "1000000", title: "Ten to the minus one million" },
+  { label: "billion", text: "1000000000", title: "Ten to the minus one billion" },
+  { label: "googol", text: "10^100", title: "Magnified a googolplex times: ten to the googol" },
+];
 
 export function createControlPanel(opts: ControlPanelOptions): ControlPanel {
   const element = document.createElement("div");
@@ -65,6 +92,22 @@ export function createControlPanel(opts: ControlPanelOptions): ControlPanel {
   toggle.addEventListener("click", () => {
     element.classList.toggle("panel-hidden");
   });
+
+  // --- Which set ---
+  const setRow = document.createElement("div");
+  setRow.className = "set-row";
+  const setButtons = FRACTAL_SETS.map(({ id, label }) => {
+    const button = document.createElement("button");
+    button.className = "set-button";
+    button.textContent = label;
+    button.addEventListener("click", () => {
+      setFractal(id);
+      opts.onSelectFractal(id);
+    });
+    setRow.appendChild(button);
+    return { id, button };
+  });
+  element.appendChild(setRow);
 
   // --- Palettes section ---
   const palSection = document.createElement("div");
@@ -89,6 +132,17 @@ export function createControlPanel(opts: ControlPanelOptions): ControlPanel {
     swatches.appendChild(button);
   });
   palSection.appendChild(swatches);
+
+  const reliefButton = document.createElement("button");
+  reliefButton.className = "action-button relief-button";
+  reliefButton.innerHTML = "Relief <kbd>L</kbd>";
+  reliefButton.addEventListener("click", () => opts.onToggleRelief());
+  const setRelief = (on: boolean): void => {
+    reliefButton.classList.toggle("active", on);
+    reliefButton.setAttribute("aria-pressed", String(on));
+  };
+  setRelief(opts.initialRelief);
+  palSection.appendChild(reliefButton);
   element.appendChild(palSection);
 
   // Highlights the selected swatch, visually and for assistive technology.
@@ -147,49 +201,71 @@ export function createControlPanel(opts: ControlPanelOptions): ControlPanel {
   imInput.value = opts.initialC.y.toFixed(4);
   picker.setC(opts.initialC.x, opts.initialC.y);
 
-  // --- Depth section (slider + autopilot) ---
+  // --- Depth section (autopilot, and straight to any depth) ---
   const depthSection = document.createElement("div");
   depthSection.className = "panel-section";
   const depthLabel = makeLabel("");
   depthSection.appendChild(depthLabel);
 
-  const depthRow = document.createElement("div");
-  depthRow.className = "depth-row";
-  const depthSlider = document.createElement("input");
-  depthSlider.type = "range";
-  depthSlider.className = "depth-slider";
-  depthSlider.min = "0";
-  depthSlider.max = String(VALIDATED_DEPTH);
-  depthSlider.step = "1";
-  depthSlider.setAttribute("aria-label", "Depth: the view height is ten to the minus this");
-  let depthHeld = false;
-
-  const showDepth = (depth: number): void => {
-    depthLabel.textContent = `Depth — view height ${depth === 0 ? "1" : `1e-${depth}`}`;
-  };
-  // Dragging only moves the number. The view changes on release: a slider that
-  // redrew a thousand unrelated scenes on the way would be a strobe light.
-  depthSlider.addEventListener("input", () => {
-    depthHeld = true;
-    showDepth(Number(depthSlider.value));
-  });
-  depthSlider.addEventListener("change", () => {
-    depthHeld = false;
-    opts.onPickDepth(Number(depthSlider.value));
-  });
-  showDepth(0);
-
   const diveButton = document.createElement("button");
-  diveButton.className = "action-button";
+  diveButton.className = "action-button dive-button";
   diveButton.addEventListener("click", () => opts.onToggleDive());
   const setDiving = (diving: boolean): void => {
-    diveButton.textContent = diving ? "Stop" : "Dive";
-    diveButton.setAttribute("aria-pressed", String(diving));
+    const label = diving ? "Stop" : "Dive, endlessly";
+    if (diveButton.textContent !== label) {
+      diveButton.textContent = label;
+      diveButton.setAttribute("aria-pressed", String(diving));
+    }
   };
   setDiving(false);
+  depthSection.appendChild(diveButton);
 
-  depthRow.append(depthSlider, diveButton);
-  depthSection.appendChild(depthRow);
+  const copyVisitButton = document.createElement("button");
+  copyVisitButton.className = "action-button";
+  copyVisitButton.innerHTML = "Nearest mini-Mandelbrot <kbd>M</kbd>";
+  copyVisitButton.title = "Finds the small copy of the set nearest to the middle, and flies there";
+  copyVisitButton.addEventListener("click", () => opts.onVisitCopy());
+  depthSection.appendChild(copyVisitButton);
+
+  // A form, so that Enter works.
+  const depthForm = document.createElement("form");
+  depthForm.className = "depth-row";
+  const depthInput = document.createElement("input");
+  depthInput.className = "c-input depth-input";
+  depthInput.placeholder = "1000";
+  depthInput.setAttribute("inputmode", "text");
+  depthInput.setAttribute(
+    "aria-label",
+    "Depth: the view height will be ten to the minus this. 1000, 1e6 or 10^100, for instance",
+  );
+  const goButton = document.createElement("button");
+  goButton.className = "action-button";
+  goButton.textContent = "Go";
+  depthForm.append(makeSpan("10^−"), depthInput, goButton);
+  depthForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const depth = parseDepth(depthInput.value);
+    depthInput.setAttribute("aria-invalid", String(depth === null));
+    if (depth !== null) {
+      opts.onPickDepth(depth);
+    }
+  });
+  depthSection.appendChild(depthForm);
+
+  const presets = document.createElement("div");
+  presets.className = "depth-presets";
+  for (const { label, text, title } of DEPTH_PRESETS) {
+    const button = document.createElement("button");
+    button.className = "depth-preset";
+    button.textContent = label;
+    button.title = title;
+    button.addEventListener("click", () => {
+      depthInput.value = text;
+      depthForm.requestSubmit();
+    });
+    presets.appendChild(button);
+  }
+  depthSection.appendChild(presets);
   element.appendChild(depthSection);
 
   // --- Buttons ---
@@ -232,15 +308,29 @@ export function createControlPanel(opts: ControlPanelOptions): ControlPanel {
   copyButton.className = "action-button";
   copyButton.textContent = copyLabel;
   copyButton.addEventListener("click", () => opts.onCopyLink());
-  actions.appendChild(copyButton);
 
   const resetButton = document.createElement("button");
   resetButton.className = "action-button";
-  resetButton.innerHTML = "Reset view <kbd>R</kbd>";
+  resetButton.innerHTML = "Reset <kbd>R</kbd>";
   resetButton.addEventListener("click", () => opts.onReset());
-  actions.appendChild(resetButton);
+
+  const linkRow = document.createElement("div");
+  linkRow.className = "save-row";
+  linkRow.append(copyButton, resetButton);
+  actions.appendChild(linkRow);
 
   element.appendChild(actions);
+
+  // The c of a Julia set means nothing for the Mandelbrot set, which has them all.
+  const setFractal = (fractal: FractalSet): void => {
+    for (const { id, button } of setButtons) {
+      button.classList.toggle("active", id === fractal);
+      button.setAttribute("aria-pressed", String(id === fractal));
+    }
+    cSection.hidden = fractal === "mandelbrot";
+    copyVisitButton.hidden = fractal !== "mandelbrot";
+  };
+  setFractal(opts.initialFractal);
 
   let copyTimer: number | null = null;
 
@@ -257,14 +347,15 @@ export function createControlPanel(opts: ControlPanelOptions): ControlPanel {
     toggleElement: toggle,
     setC,
     setPalette: markActiveSwatch,
-    setDepth(depth: number): void {
-      if (!depthHeld) {
-        const rounded = Math.max(0, Math.round(depth));
-        depthSlider.value = String(rounded);
-        showDepth(rounded);
+    setDepth(depth: Depth): void {
+      const text = `Depth: ${formatPowerOfTen(depth, -1, 1)}`;
+      if (depthLabel.textContent !== text) {
+        depthLabel.textContent = text;
       }
     },
     setDiving,
+    setRelief,
+    setFractal,
     getExportSide: () => Number(sizeSelect.value),
     setSaving(next: boolean): void {
       saving = next;

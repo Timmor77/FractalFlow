@@ -1,21 +1,43 @@
 # WebGPU engine under Node (Dawn). adapter: apple / metal-3 / apple-m5-pro / Metal driver on macOS Version 26.6.2 (Build 25G83)
 # npm run gpu:validate
-# gate: medianAbsIter <= 0.001, offByOne <= 12% of pixels, interiorFlips <= 3% of pixels
+# gate: |bias| <= 0.001 + the spacing of float32 at that count, misplaced <= 6% of pixels, interiorFlips <= 3% of pixels
+# misplaced: the value is not in the range of the reference over the pixel and its neighbours
 # overTolerance counts escape times more than 0.01 iteration off; offByOne, more than 1
-id,viewHeight,iterationsSkipped,pixels,interiorFlips,overTolerance,offByOne,medianAbsIter,maxAbsIter,verdict
-overview,3e+0,0,4096,14,176,46,3.576e-7,79.871,PASS
-off_center,3e-1,3,4096,1,831,390,1.907e-5,740.237,PASS
-deep_zoom,1e-5,90,4096,0,2,1,0.000e+0,139.215,PASS
-fixed_point,1e-10,342,4096,0,3,0,0.000e+0,0.041,PASS
-below_binary64,1e-16,559,4096,9,127,6,0.000e+0,29.013,PASS
-deepest_validated,1e-20,703,4096,79,505,199,0.000e+0,348.080,PASS
-spiral_50,1e-50,1786,4096,0,631,286,0.000e+0,787.239,PASS
-typical_100,1e-100,332,4096,0,299,139,0.000e+0,642.749,PASS
-spiral_300,1e-300,10812,2304,0,331,146,0.000e+0,965.193,PASS
-cardioid_300,1e-300,994,4096,0,94,14,0.000e+0,62.894,PASS
-typical_1000,1e-1000,3296,4096,0,349,167,0.000e+0,1045.078,PASS
-spiral_1000,1e-1000,36078,1024,0,163,79,0.000e+0,403.160,PASS
-rabbit_40,1e-40,129,4096,0,0,0,0.000e+0,0.008,PASS
-dendrite_20,1e-20,107,4096,0,0,0,0.000e+0,0.009,PASS
-dendrite_60,1e-60,318,4096,0,0,0,0.000e+0,0.008,PASS
-dendrite_400,1e-400,2127,4096,0,2,0,0.000e+0,0.021,PASS
+id,viewHeight,iterationsSkipped,pixels,interiorFlips,overTolerance,offByOne,medianAbsIter,maxAbsIter,bias,misplaced,verdict
+overview,3e+0,0,4096,14,176,46,3.576e-7,79.871,2.384e-7,14,PASS
+off_center,3e-1,3,4096,1,831,390,1.907e-5,740.237,0.000e+0,143,PASS
+deep_zoom,1e-5,90,4096,0,2,1,0.000e+0,139.215,0.000e+0,2,PASS
+fixed_point,1e-10,342,4096,0,3,0,0.000e+0,0.041,0.000e+0,0,PASS
+below_binary64,1e-16,559,4096,9,127,6,0.000e+0,29.013,0.000e+0,2,PASS
+deepest_validated,1e-20,703,4096,79,505,199,0.000e+0,348.080,0.000e+0,77,PASS
+spiral_50,1e-50,1786,4096,0,631,286,0.000e+0,787.239,0.000e+0,101,PASS
+typical_100,1e-100,332,4096,0,299,139,0.000e+0,642.749,0.000e+0,44,PASS
+typical_100*,1e-100,332,4096,0,297,141,0.000e+0,747.646,0.000e+0,60,PASS
+spiral_300,1e-300,10812,2304,0,331,146,0.000e+0,965.193,0.000e+0,60,PASS
+spiral_300*,1e-300,10812,2304,0,332,144,0.000e+0,750.635,0.000e+0,60,PASS
+cardioid_300,1e-300,994,4096,0,94,14,0.000e+0,62.894,0.000e+0,34,PASS
+cardioid_300*,1e-300,994,4096,0,92,15,0.000e+0,62.894,0.000e+0,31,PASS
+typical_1000,1e-1000,3296,4096,0,349,167,0.000e+0,1045.078,0.000e+0,58,PASS
+typical_1000*,1e-1000,3296,4096,0,350,165,0.000e+0,880.441,0.000e+0,57,PASS
+spiral_1000,1e-1000,36078,1024,0,163,79,0.000e+0,403.160,0.000e+0,33,PASS
+spiral_1000*,1e-1000,36078,1024,0,162,82,0.000e+0,781.789,0.000e+0,35,PASS
+rabbit_40,1e-40,129,4096,0,0,0,0.000e+0,0.008,0.000e+0,0,PASS
+dendrite_20,1e-20,107,4096,0,0,0,0.000e+0,0.009,0.000e+0,0,PASS
+dendrite_60,1e-60,318,4096,0,0,0,0.000e+0,0.008,0.000e+0,0,PASS
+dendrite_400,1e-400,2127,4096,0,2,0,0.000e+0,0.021,0.000e+0,0,PASS
+typical_10000*,1e-10000,33136,576,0,47,18,0.000e+0,818.594,0.000e+0,9,PASS
+mandelbrot_0,1e+0,2,4096,1,94,40,9.537e-7,1655.996,0.000e+0,3,PASS
+mandelbrot_10,1e-10,317,4096,0,114,21,3.052e-5,61.959,0.000e+0,26,PASS
+mandelbrot_100,1e-100,812,4096,0,21,1,0.000e+0,1.423,0.000e+0,8,PASS
+mandelbrot_100†,1e-100,812,4096,0,18,2,0.000e+0,6.875,0.000e+0,6,PASS
+mandelbrot_100†*,1e-100,812,4096,0,23,2,0.000e+0,6.875,0.000e+0,10,PASS
+mandelbrot_1000,1e-1000,8230,1024,0,3,0,0.000e+0,0.026,0.000e+0,1,PASS
+mandelbrot_1000†,1e-1000,8230,1024,0,2,0,0.000e+0,0.223,0.000e+0,1,PASS
+mandelbrot_1000†*,1e-1000,8230,1024,0,3,0,0.000e+0,0.151,0.000e+0,1,PASS
+copy_29,1e-29,591,4096,0,147,15,1.221e-4,3.699,0.000e+0,7,PASS
+copy_55,1e-55,6942,4096,0,827,230,0.000e+0,335.744,0.000e+0,85,PASS
+copy_115,1e-115,7881,2304,0,344,49,0.000e+0,35.055,0.000e+0,2,PASS
+copy_351,1e-351,125004,576,0,78,8,0.000e+0,7.281,0.000e+0,0,PASS
+around_50,1e-50,1925,4096,0,482,70,3.662e-4,39.241,0.000e+0,74,PASS
+valley_33,1e-33,15606,4096,0,1216,416,1.953e-3,1453.992,0.000e+0,109,PASS
+nested_56,1e-56,20966,2304,1,1880,903,2.773e-1,86273.047,0.000e+0,63,PASS

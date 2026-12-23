@@ -169,15 +169,15 @@ the time.
 
 ## Limits
 
-- **Julia sets only.** For the Mandelbrot set $c$ varies across the picture and small
-  copies of the set break the argument.
+- **Not the whole Mandelbrot set.** There $c$ varies across the picture. The polynomial
+  takes one more term and works, but next to the small copies of the set there is more to
+  it: [The Mandelbrot set, anywhere](anywhere.md).
 - **One GPU measured.** The shaders also pass the validation on SwiftShader, a
   software implementation with different rounding, but no other hardware was timed.
 - **No tuned competitor.** The comparison is with this project's previous engine. The
   method of choice for the Mandelbrot set, bilinear approximation, was not measured
   against in an optimised form. It would skip the same iterations at some cost and
   leave the same ones to run.
-- **1e-1000 is where the evidence stops**, not the arithmetic. The orbit costs more
-  than the square of the number of digits: under a second at 1e-3000 in the prototype,
-  far more at 1e-10000.
+- **The orbit costs more than the square of the number of digits**: 20 to 60 ms at
+  1e-1000, far more at 1e-10000. The companion note removes that cost, and the digits.
 - **CUDA** still runs the previous engine, down to 1e-20.

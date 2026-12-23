@@ -2,7 +2,7 @@
   "name": "fractalflow",
   "private": true,
   "version": "1.3.0",
-  "description": "Deep-zoom Julia set explorer — one perturbation-theory algorithm rendered in WebGPU, WebGL2 and CUDA",
+  "description": "Endless zoom into the Mandelbrot and Julia sets, in the browser, on WebGPU and WebGL2",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -12,6 +12,7 @@
   "keywords": [
     "fractal",
     "julia-set",
+    "mandelbrot-set",
     "webgpu",
     "wgsl",
     "webgl2",
@@ -36,6 +37,7 @@
     "gpu:validate": "node scripts/gpu/run.mjs validate",
     "gpu:certify": "node scripts/gpu/run.mjs certify",
     "gpu:bench": "node scripts/gpu/run.mjs bench",
+    "gpu:scenes": "node scripts/gpu/run.mjs scenes",
     "browser:validate": "node scripts/gpu/browser.mjs"
   },
   "devDependencies": {

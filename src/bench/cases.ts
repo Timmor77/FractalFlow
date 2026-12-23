@@ -1,12 +1,23 @@
 // The views the validation compares with arbitrary precision.
 //
 // Two sets: the six cases archived with the technical report, rendered by mpmath
-// (paper/data/validation), and ten deeper ones, down to 1e-1000, iterated
-// directly in exact integers (validation/, scripts/deep_reference.py). Shared by
+// (paper/data/validation), and twenty-one deeper ones, down to 1e-10000, ten of them
+// of the Mandelbrot set, iterated directly in exact integers (validation/,
+// scripts/deep_reference.py).
+//
+// The deepest ones are drawn twice: from their own coordinates, and by a camera
+// pushed forward along the orbit (core/descent.ts), which is how the endless zoom
+// sees them. Same reference both times: that is the direct evidence that a push
+// leaves the picture alone, rotation and iteration count included. The views of the
+// Mandelbrot set around a Misiurewicz point are drawn as such, and once more as the
+// Julia set the camera would cross over to. Shared by
 // the /?validate page and by scripts/gpu/, which read the files differently.
 
 import type { BigComplex } from "../core/fixedPoint";
 import { fixedFromDecimal, fixedFromNumber } from "../core/fixedPoint";
+import { Descent } from "../core/descent";
+import { float64Parameter, MisiurewiczPoint } from "../core/parameter";
+import { crossingHeight } from "../core/viewport";
 import type { ViewState } from "../core/types";
 
 export type ValidationCase = {
@@ -17,7 +28,14 @@ export type ValidationCase = {
   height: number;
   // Smooth iteration counts, row by row from the top; -1 for interior.
   reference: Float32Array;
+  // log10 of the true view height.
+  log10Height: number;
 };
+
+// Views at least this deep are also drawn by a pushed camera…
+const PUSHED_FROM = 100;
+// …and only by it when they are deeper than the original coordinates go.
+const DIRECT_UNTIL = 1050;
 
 // Reads a file of the repository, given its path from the root.
 export type FileReader = (path: string) => Promise<ArrayBuffer>;
@@ -31,6 +49,9 @@ type DeepCase = {
   c_re: number;
   c_im: number;
   max_iterations: number;
+  // Views of the Mandelbrot set, around the Misiurewicz point of that preperiod.
+  set?: "mandelbrot";
+  preperiod?: number;
   width: number;
   height: number;
 };
@@ -77,6 +98,7 @@ async function loadReportCases(read: FileReader): Promise<ValidationCase[]> {
         label: row.label ?? row.id,
         width,
         height,
+        log10Height: Math.log10(Number(row.scale)),
         view: {
           center,
           log2Scale: Math.log2(Number(row.scale)),
@@ -93,31 +115,102 @@ async function loadReportCases(read: FileReader): Promise<ValidationCase[]> {
 
 async function loadDeepCases(read: FileReader): Promise<ValidationCase[]> {
   const text = new TextDecoder().decode(await read("validation/cases.json"));
-  return Promise.all(
+  const cases = await Promise.all(
     (JSON.parse(text) as DeepCase[]).map(async (entry) => {
       const { id, label, width, height } = entry;
       const bits = Math.ceil(entry.center_re.length * Math.log2(10)) + 32;
+      const view: ViewState = {
+        center: {
+          x: fixedFromDecimal(entry.center_re, bits),
+          y: fixedFromDecimal(entry.center_im, bits),
+          bits,
+        },
+        log2Scale: -entry.depth * Math.log2(10),
+        cx: entry.c_re,
+        cy: entry.c_im,
+        maxIterations: entry.max_iterations,
+        paletteLut: NO_PALETTE,
+      };
       return {
         id,
         label,
         width,
         height,
-        view: {
-          center: {
-            x: fixedFromDecimal(entry.center_re, bits),
-            y: fixedFromDecimal(entry.center_im, bits),
-            bits,
-          },
-          log2Scale: -entry.depth * Math.log2(10),
-          cx: entry.c_re,
-          cy: entry.c_im,
-          maxIterations: entry.max_iterations,
-          paletteLut: NO_PALETTE,
-        },
+        log10Height: -entry.depth,
+        // The first iterate of 0 is c, where the pixels start from.
+        view:
+          entry.set === "mandelbrot"
+            ? {
+                ...view,
+                iterationsBefore: 1n,
+                maxIterations: entry.max_iterations - 1,
+                parameterPlane: true,
+              }
+            : view,
+        preperiod: entry.preperiod ?? 0,
         reference: await readCounts(read, `validation/references/${id}.f32`, width * height),
       };
     }),
   );
+  const all = cases.flatMap((entry) => {
+    const crossed = entry.preperiod > 0 ? crossOver(entry) : null;
+    return crossed === null ? [entry] : [entry, crossed];
+  });
+  return all.flatMap((entry) => {
+    const direct = -entry.log10Height <= DIRECT_UNTIL ? [entry] : [];
+    const pushed =
+      -entry.log10Height >= PUSHED_FROM && !entry.view.parameterPlane ? push(entry) : null;
+    return pushed === null ? direct : [...direct, pushed];
+  });
+}
+
+// The same place drawn as the Julia set of the Misiurewicz point c* it is centred on,
+// which is what the camera crosses over to on its way to a googolplex. Null when the view
+// is too large for that.
+function crossOver(entry: ValidationCase & { preperiod: number }): ValidationCase | null {
+  const { view, preperiod } = entry;
+  const point = new MisiurewiczPoint(view.cx, view.cy, preperiod);
+  if (view.log2Scale >= crossingHeight(point)) {
+    return null;
+  }
+  const { log2, angle } = point.similarity;
+  return {
+    ...entry,
+    id: `${entry.id}†`,
+    view: {
+      ...view,
+      parameterPlane: false,
+      // Its own digits, not those of the reference.
+      center: point.at(Math.ceil(-view.log2Scale) + 128),
+      log2Scale: view.log2Scale + log2,
+      angle,
+      exactC: point,
+    },
+  };
+}
+
+// The same case, seen by a camera pushed forward along the orbit. Null for a view
+// centred on the critical point: f folds it in two, and no push is possible.
+function push(entry: ValidationCase): ValidationCase | null {
+  const { view } = entry;
+  const descent = new Descent(view.exactC ?? float64Parameter(view.cx, view.cy));
+  const move = descent.push(view.center, 64 - view.log2Scale, view.log2Scale + 2);
+  if (move === null) {
+    return null;
+  }
+  const before = Number(descent.iterations);
+  return {
+    ...entry,
+    id: `${entry.id}*`,
+    view: {
+      ...view,
+      center: move.map(view.center, view.log2Scale),
+      log2Scale: view.log2Scale + move.log2,
+      angle: (view.angle ?? 0) + descent.angle,
+      iterationsBefore: (view.iterationsBefore ?? 0n) + descent.iterations,
+      maxIterations: view.maxIterations === undefined ? undefined : view.maxIterations - before,
+    },
+  };
 }
 
 export async function loadCases(read: FileReader): Promise<ValidationCase[]> {

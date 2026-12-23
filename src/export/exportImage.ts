@@ -27,7 +27,7 @@ function yieldToBrowser(): Promise<void> {
 }
 
 export async function exportPng(
-  renderer: Renderer,
+  renderer: Pick<Renderer, "renderTile">,
   view: ViewState,
   width: number,
   height: number,

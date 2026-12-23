@@ -14,7 +14,8 @@
 // Fractadyne do it from the derivative at the centre, 2026.)
 
 import type { BigComplex, Scaled } from "./fixedPoint";
-import { fixedFromNumber, fixedToNumber, fixedToScaled } from "./fixedPoint";
+import { fixedToNumber, fixedToScaled } from "./fixedPoint";
+import type { Parameter } from "./parameter";
 
 // Bits kept below the size of the image. The errors of n steps add up to about
 // n · 2^-GUARD_BITS of the view: nothing, even after a million steps.
@@ -29,8 +30,7 @@ export const NEAR_CRITICAL = 2 ** -900;
 
 export class ReferenceOrbit {
   public readonly start: BigComplex;
-  public readonly cx: number;
-  public readonly cy: number;
+  public readonly parameter: Parameter;
 
   // Z_0 … Z_{length-1}, rounded to float64.
   public x = new Float64Array(1024);
@@ -46,10 +46,9 @@ export class ReferenceOrbit {
   private fixedCx = 0n;
   private fixedCy = 0n;
 
-  constructor(start: BigComplex, cx: number, cy: number) {
+  constructor(start: BigComplex, parameter: Parameter) {
     this.start = start;
-    this.cx = cx;
-    this.cy = cy;
+    this.parameter = parameter;
     this.zx = start.x;
     this.zy = start.y;
     this.bits = start.bits;
@@ -88,11 +87,17 @@ export class ReferenceOrbit {
     this.length += 1;
   }
 
+  // The last point computed, in full.
+  public get last(): BigComplex {
+    return { x: this.zx, y: this.zy, bits: this.bits };
+  }
+
   private setBits(bits: number): void {
     this.bits = bits;
     this.shiftDown = BigInt(bits);
-    this.fixedCx = fixedFromNumber(this.cx, bits);
-    this.fixedCy = fixedFromNumber(this.cy, bits);
+    const c = this.parameter.at(bits);
+    this.fixedCx = c.x;
+    this.fixedCy = c.y;
   }
 
   private store(index: number): void {

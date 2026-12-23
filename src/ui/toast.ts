@@ -5,6 +5,7 @@ const VISIBLE_MS = 1400;
 
 export type Toast = {
   show(message: string, durationMs?: number): void;
+  hide(): void;
 };
 
 export function createToast(): Toast {
@@ -15,17 +16,22 @@ export function createToast(): Toast {
   document.body.appendChild(element);
 
   let timer: number | null = null;
+  const hide = (): void => {
+    element.classList.remove("visible");
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
   return {
+    hide,
     show(message: string, durationMs = VISIBLE_MS): void {
       element.textContent = message;
       element.classList.add("visible");
       if (timer !== null) {
         clearTimeout(timer);
       }
-      timer = window.setTimeout(() => {
-        element.classList.remove("visible");
-        timer = null;
-      }, durationMs);
+      timer = window.setTimeout(hide, durationMs);
     },
   };
 }

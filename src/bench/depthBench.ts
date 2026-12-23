@@ -14,6 +14,7 @@
 import type { ViewState } from "../core/types";
 import { complexFromNumbers, fixedFromDecimal } from "../core/fixedPoint";
 import { findLanding } from "../core/landing";
+import { float64Parameter } from "../core/parameter";
 import { WebGPUEngine } from "../backends/webgpu/engine";
 import { PerturbationRenderer, BASELINE_MAX_ITER } from "./baseline/perturbationRenderer";
 
@@ -114,7 +115,7 @@ function scenes(spiral: { re: string; im: string }) {
     center: complexFromNumbers(0, 0),
     log2Scale: Math.log2(3),
     radius: 0.4,
-    ...c,
+    parameter: float64Parameter(c.cx, c.cy),
     bits,
     random: sequence(2),
   });
@@ -122,7 +123,7 @@ function scenes(spiral: { re: string; im: string }) {
     throw new Error("no boundary point found");
   }
   return [
-    { name: "typical", center: typical, ...c },
+    { name: "typical", center: typical.point, ...c },
     {
       name: "spiral",
       center: { x: fixedFromDecimal(spiral.re, bits), y: fixedFromDecimal(spiral.im, bits), bits },

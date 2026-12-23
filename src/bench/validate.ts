@@ -76,10 +76,17 @@ async function validate(page: ReportPage): Promise<boolean> {
 
   const rows: (ReportRow & { webglDiffering: number })[] = [];
   let pass = true;
-  for (const { id, view, width, height, reference } of cases) {
+  for (const { id, view, width, height, reference, log10Height } of cases) {
     const counts = await webgpu.engine.renderRaw(view, width, height);
-    const comparison = compareCounts(counts, reference);
-    const skipped = webgpu.engine.plan(view, { width, height }).jump.iterations;
+    const before = Number(view.iterationsBefore ?? 0n);
+    const comparison = compareCounts(
+      counts,
+      reference,
+      width,
+      before,
+      before + (view.maxIterations ?? Infinity),
+    );
+    const skipped = before + webgpu.engine.plan(view, { width, height }).jump.iterations;
 
     const colored: ViewState = { ...view, paletteLut: lut };
     const image = { width, height };
@@ -92,7 +99,7 @@ async function validate(page: ReportPage): Promise<boolean> {
     const webglPass = webglPercent <= COLOR_GATE_PERCENT;
 
     pass &&= comparison.pass && webglPass;
-    const viewHeight = formatLog2(view.log2Scale, 0);
+    const viewHeight = formatLog2(log10Height * Math.log2(10), 0);
     rows.push({ id, height: viewHeight, skipped, comparison, webglDiffering });
     page.log(
       `${reportLine(id, viewHeight, skipped, comparison)}   ` +
@@ -129,6 +136,8 @@ export async function runValidation(): Promise<void> {
   page.log("");
   page.log(verdict);
   page.log("");
+  page.log("* drawn by a camera pushed forward along the orbit, as the endless zoom does.");
+  page.log("† a view of the Mandelbrot set drawn as the Julia set it resembles there.");
   page.log("flips, >0.01 and >1 iter are shares of the image; the median is in iterations.");
   document.title = `${verdict} - FractalFlow validation`;
 }

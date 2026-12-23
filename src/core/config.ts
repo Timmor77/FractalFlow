@@ -4,11 +4,38 @@
 // Default c parameter of the Julia set.
 export const DEFAULT_C = { x: -0.8, y: 0.156 };
 
-// Zoom floor: the deepest view height the release validates against arbitrary
-// precision (validation/, scripts/gpu/). Nothing in the arithmetic stops here;
-// the camera does, because the evidence does.
-export const VALIDATED_DEPTH = 1000; // decimal digits: a view height of 1e-1000
-export const VALIDATED_MIN_LOG2_SCALE = -VALIDATED_DEPTH * Math.log2(10);
+// --- The endless zoom ---
+// The camera keeps its original coordinates down to a view height of about
+// 1e-1050 (3500 bits): links then hold the whole centre, and the views validated
+// against direct iteration in exact integers are drawn from it. Further down it is
+// pushed forward along the orbit, again and again (core/descent.ts), and its
+// coordinates stay short.
+export const FIRST_PUSH_LOG2_SCALE = -3500;
+export const NEXT_PUSH_LOG2_SCALE = -700;
+
+// Zooming out, a push is undone when the view gets this large: the similarity
+// behind it is still exact far below the rounding of the shaders.
+export const POP_LOG2_SCALE = -72;
+
+// --- The Mandelbrot set ---
+// Views of the Mandelbrot set smaller than this (radius, log2) are drawn with the
+// ladder of core/ladder.ts, which keeps every passage of an orbit close to 0 exact to
+// the last float32 digit. Above, float32 is enough by itself, and a little faster.
+export const LADDER_LOG2_RADIUS = -10;
+
+// Deep enough, a view is the same as one of a Julia set, and the camera may cross over
+// to it: below this height, or as soon as the two differ by less than this share of the
+// view (both log2; see core/crossing.ts). It does so at 1e-1050, where its coordinates
+// have grown long, or at once on the way to a depth that no digits can hold.
+export const CROSSING_LOG2_SCALE = -36;
+export const CROSSING_ERROR_LOG2 = -26;
+
+// Where a zoom ends that a small copy keeps from crossing, all the way down: 1e-9000.
+export const PLANE_BOTTOM_LOG2_SCALE = -30_000;
+
+// Where a zoom ends when the view shows no more detail, as it does around any
+// point that is not on the Julia set. Below, there is only a flat colour.
+export const DEAD_END_LOG2_SCALE = -3600;
 
 // Iterations a pixel may run after the polynomial jump (core/jump.ts) before it
 // is painted as interior. The depth does not enter: the jump has absorbed it. A
@@ -67,6 +94,11 @@ export const MOTION_SAMPLES_MAX_MS = 5;
 // --- Dive ---
 // Zoom speed of the autopilot, in factors of ten per second.
 export const DIVE_DECADES_PER_SECOND = 1;
+
+// --- Relief ---
+// Strength of the light when it is on: how steep a gradient of one iteration per pixel
+// looks at 1080 lines.
+export const RELIEF = 2.5;
 
 // --- Image export ---
 // Longest side (px) offered for the PNG export; the other side follows the

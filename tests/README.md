@@ -9,6 +9,19 @@ Unit tests for everything that runs without a GPU, with
   for four kinds of Julia set, including through the critical point. Also: the
   certified error bound holds, the jump never passes an escape, it gives up on
   views with nothing to show, and colours move continuously with the zoom.
+- **`descent.test.ts`** — the endless zoom: a pushed camera draws the same picture,
+  and the closed formula for thousands of turns leads where exact coordinates do.
+  High-precision logarithms, depths as text, and a googolplex.
+- **`ladder.test.ts`** — the Mandelbrot set at any point: every rung of a ladder against
+  exact integers; copies of the set found one next to the other, their centres checked by
+  iterating them; the shader, transcribed, on each copy, its surroundings, its valleys and a
+  copy inside it, pixel by pixel against exact iteration.
+- **`mandelbrot.test.ts`** — the camera there: zooming by hand anywhere, dives from copy to
+  copy, visits, any depth at once. The crossing over to a Julia set at 1e-1050, drawn from
+  both sides and compared. Misiurewicz points to any number of digits.
+- **`compare.test.ts`** — the verdict of the validation: rejects a count off by one at any
+  number of iterations, or a picture shifted by two pixels, and accepts rounding.
+- **`kfr.test.ts`** — locations of other programs, read to the last digit or refused.
 - **`fixedPoint.test.ts`** — arbitrary-precision numbers: exact conversions,
   square roots, and sizes far outside the float64 range.
 - **`attractor.test.ts`** — the interior trap: the right period, no trap where
@@ -19,8 +32,8 @@ Unit tests for everything that runs without a GPU, with
   still, and only what the GPU can afford.
 - **`viewport.test.ts`** — camera invariants, chiefly *zoom-at-cursor*: the
   complex-plane point under the cursor stays fixed through a full animated
-  zoom, at 1e-900 as at 1. Plus time-based easing, scale clamping, exact
-  panning, the dive and reset.
+  zoom, at 1e-900 as at 1. Plus time-based easing, exact panning, 5000 decades of
+  dive at a constant cost, any depth at once, and the way back up.
 - **`doubleDouble.test.ts`**, **`referenceOrbit.test.ts`** — the arithmetic and
   the reference orbit of the version 1 engine, kept as the benchmark's baseline.
 - **`pngEncoder.test.ts`** — the streaming PNG encoder, checked by a decoder
@@ -43,8 +56,8 @@ Unit tests for everything that runs without a GPU, with
 - **`sharedConstants.test.ts`** — the constants written by hand in WGSL, GLSL,
   CUDA and Python still agree.
 
-`helpers/exact.ts` (ground truth) and `helpers/shader.ts` (the shader on the CPU)
-serve the numerical tests.
+`helpers/exact.ts` (ground truth), `helpers/shader.ts` and `helpers/ladderShader.ts` (the
+shader on the CPU) serve the numerical tests.
 
 GPU output itself is validated separately against arbitrary precision: CUDA by
 `scripts/validate_release.py`, WebGPU and WebGL2 by `npm run browser:validate`,

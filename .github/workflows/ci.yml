@@ -24,7 +24,7 @@ jobs:
   shaders:
     # Compiles the WGSL and GLSL shaders with Chrome's own compilers, runs them on
     # the CPU (SwiftShader: the runner has no GPU) and compares every pixel of the
-    # sixteen validation views, down to 1e-1000, with arbitrary precision.
+    # 37 validation views, down to 1e-10000, with arbitrary precision.
     # Without this a typo in a shader would pass every other check.
     runs-on: ubuntu-latest
     steps:
@@ -54,6 +54,7 @@ jobs:
       - run: >
           uv run python scripts/deep_reference.py --check
           --id spiral_50 --id typical_100 --id rabbit_40 --id dendrite_20 --id dendrite_60
+          --id mandelbrot_0 --id mandelbrot_10 --id mandelbrot_100 --id around_50
       # The report's manifest must describe the files actually in the
       # repository: this fails if a data file or a generated table changed
       # without the manifest, or the other way round.

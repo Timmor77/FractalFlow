@@ -67,8 +67,8 @@ function lowestSize(log2Radius: number): number {
 // An iteration counts towards the colour origin (JumpPlan.colorOrigin) while the
 // image of the view is smaller than COLOR_SIZE, fading out over the last
 // COLOR_FADE factors of two.
-const COLOR_SIZE = 0.02;
-const COLOR_FADE = 6;
+export const COLOR_SIZE = 0.02;
+export const COLOR_FADE = 6;
 
 export type JumpStop =
   // Degree JUMP_DEGREE no longer describes the image to MAX_SHIFT pixels.
@@ -84,8 +84,11 @@ export type JumpPlan = {
   // Iterations replaced by the polynomial.
   iterations: number;
   stop: JumpStop;
-  // Z_n then the coefficients of q, q², …: (x, y) pairs, 2·(JUMP_DEGREE + 1).
+  // Z_n then the coefficients of q, q², …: (x, y) pairs, 2·(JUMP_DEGREE + 1), in units
+  // of 2^exponent. The exponent is 0 but for views of the Mandelbrot set, which may be
+  // back very close to 0 at that point.
   coefficients: Float64Array;
+  exponent: number;
   // Certified effect of the truncation, in pixels. When `oneToOne`, no pixel is
   // displaced by more than this. Otherwise f^n could not be shown to be injective
   // on the view (it holds a critical point, or its image is too large for the
@@ -286,6 +289,7 @@ export function planJump(orbit: ReferenceOrbit, request: JumpRequest): JumpPlan 
     iterations: n,
     stop,
     coefficients,
+    exponent: 0,
     shift,
     oneToOne,
     error: t * unit,

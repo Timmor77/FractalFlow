@@ -1,6 +1,6 @@
 // Runs one of the GPU scripts under Node, on the machine's own GPU:
 //
-//   node scripts/gpu/run.mjs validate|certify|bench [options]
+//   node scripts/gpu/run.mjs validate|certify|bench|scenes [options]
 //
 // WebGPU comes from Dawn, Chrome's implementation, through the `webgpu` package. It
 // weighs 130 MB, so it is not among the project's dependencies:
@@ -14,8 +14,8 @@
 import { createServer } from "vite";
 
 const [name, ...options] = process.argv.slice(2);
-if (!["validate", "certify", "bench"].includes(name)) {
-  console.error("usage: node scripts/gpu/run.mjs validate|certify|bench [options]");
+if (!["validate", "certify", "bench", "scenes"].includes(name)) {
+  console.error("usage: node scripts/gpu/run.mjs validate|certify|bench|scenes [options]");
   process.exit(2);
 }
 

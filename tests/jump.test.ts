@@ -7,6 +7,7 @@ import { complexFromNumbers, translate } from "../src/core/fixedPoint";
 import { JumpPlanner } from "../src/core/planner";
 import { JUMP_DEGREE, MAX_SHIFT, planJump } from "../src/core/jump";
 import { ReferenceOrbit } from "../src/core/orbit";
+import { float64Parameter } from "../src/core/parameter";
 import { findTrap } from "../src/core/attractor";
 import { findLanding } from "../src/core/landing";
 import type { ViewState } from "../src/core/types";
@@ -33,19 +34,18 @@ function view(center: BigComplex, depth: number, c: { x: number; y: number }): V
 
 // A point of the Julia set of c, good for views down to 1e-depth.
 function boundaryPoint(c: { x: number; y: number }, depth: number, seed: number): BigComplex {
-  const point = findLanding({
+  const landing = findLanding({
     center: complexFromNumbers(0, 0),
     log2Scale: Math.log2(3),
     radius: 0.5,
-    cx: c.x,
-    cy: c.y,
+    parameter: float64Parameter(c.x, c.y),
     bits: Math.ceil(depth * LOG2_10) + 64,
     random: generator(seed),
   });
-  if (point === null) {
+  if (landing === null) {
     throw new Error("no landing point");
   }
-  return point;
+  return landing.point;
 }
 
 const PARAMETERS = [
@@ -72,7 +72,7 @@ describe("against exact iteration", () => {
       for (let y = 0; y < image.height; y += 3) {
         for (let x = 1; x < image.width; x += 5) {
           const exact = exactPixel(center, depth, c, image, x, y, Math.min(cap, 6000), bits);
-          const shaded = shadePixel(plan, c, image, x, y);
+          const shaded = shadePixel(plan, image, x, y);
           compared += 1;
           if (exact.escaped === shaded.escaped && Math.abs(exact.count - shaded.count) < 0.01) {
             close += 1;
@@ -98,7 +98,7 @@ describe("against exact iteration", () => {
     for (let y = 1; y < image.height; y += 9) {
       for (let x = 1; x < image.width; x += 11) {
         const exact = exactPixel(center, depth, c, image, x, y, 6000, 7 * depth + 200);
-        const shaded = shadePixel(plan, c, image, x, y);
+        const shaded = shadePixel(plan, image, x, y);
         expect(exact.escaped).toBe(true);
         compared += 1;
         close += Math.abs(exact.count - shaded.count) < 0.01 ? 1 : 0;
@@ -114,7 +114,7 @@ describe("the certificate", () => {
     const c = { x: -0.8, y: 0.156 };
     const depth = 30;
     const center = boundaryPoint(c, depth, 3);
-    const orbit = new ReferenceOrbit(center, c.x, c.y);
+    const orbit = new ReferenceOrbit(center, float64Parameter(c.x, c.y));
     const log2Radius = -depth * LOG2_10;
     const plan = planJump(orbit, { log2Radius, radiusPixels: 1000 });
     expect(plan.shift).toBeLessThanOrEqual(MAX_SHIFT);
@@ -148,7 +148,7 @@ describe("the certificate", () => {
 
   it("never jumps past an escape", () => {
     // A view of the exterior: the jump must stop before |z| = 2.
-    const orbit = new ReferenceOrbit(complexFromNumbers(1.2, 0.9), -0.8, 0.156);
+    const orbit = new ReferenceOrbit(complexFromNumbers(1.2, 0.9), float64Parameter(-0.8, 0.156));
     const plan = planJump(orbit, { log2Radius: -200, radiusPixels: 1000 });
     expect(plan.stop).toBe("escape");
     expect(Math.hypot(plan.coefficients[0], plan.coefficients[1])).toBeLessThanOrEqual(2);
@@ -166,7 +166,7 @@ describe("views with nothing to show", () => {
     ["a rotation (Siegel disc)", 0.01, 0, -0.3905408702184, -0.5867879073469],
   ])("%s: gives up quickly, with or without the trap", (_name, x, y, cx, cy) => {
     for (const trap of [null, findTrap(cx, cy)]) {
-      const orbit = new ReferenceOrbit(complexFromNumbers(x, y), cx, cy);
+      const orbit = new ReferenceOrbit(complexFromNumbers(x, y), float64Parameter(cx, cy));
       const plan = planJump(orbit, { log2Radius: -100, radiusPixels: 1000, trap });
       expect(["interior", "stalled"]).toContain(plan.stop);
     }
@@ -201,11 +201,11 @@ describe("cost and continuity", () => {
     );
     expect(Math.hypot(reused.offsetX, reused.offsetY)).toBeGreaterThan(0.1);
     for (let i = 0; i < 40; i++) {
-      const a = shadePixel(reused, c, image, 48 * i, 27 * i);
-      const b = shadePixel(fresh, c, image, 48 * i, 27 * i);
+      const a = shadePixel(reused, image, 48 * i, 27 * i);
+      const b = shadePixel(fresh, image, 48 * i, 27 * i);
       if (Math.abs(a.count - b.count) >= 0.05) {
         // Allowed for chaotic pixels only: a neighbour must differ as much.
-        const near = shadePixel(fresh, c, image, 48 * i + 1, 27 * i);
+        const near = shadePixel(fresh, image, 48 * i + 1, 27 * i);
         expect(Math.abs(near.count - b.count)).toBeGreaterThan(0.05);
       }
     }

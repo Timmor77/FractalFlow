@@ -1,7 +1,7 @@
 // Offscreen WebGPU path for the two films. Import the app's actual kernel, planner
 // and gradient, with a separate cinematography pass.
 import kernel from "../../src/backends/webgpu/julia.wgsl?raw";
-import { writeUniforms } from "../../src/backends/webgpu/engine";
+import { LADDER_BINDING, UNIFORM_FLOATS, writeUniforms } from "../../src/backends/webgpu/engine";
 import { fixedFromNumber } from "../../src/core/fixedPoint";
 import { JumpPlanner } from "../../src/core/planner";
 import type { ViewState } from "../../src/core/types";
@@ -41,7 +41,7 @@ async function run() {
       targets: [{ format: "rgba8unorm" }],
     },
   });
-  const data = new Float32Array(56);
+  const data = new Float32Array(UNIFORM_FLOATS);
   const uniforms = device.createBuffer({
     size: data.byteLength,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -65,7 +65,14 @@ async function run() {
   ];
   const group = device.createBindGroup({
     layout: pipeline.getBindGroupLayout(0),
-    entries: resources.map((resource, binding) => ({ binding, resource })),
+    entries: [
+      ...resources.map((resource, binding) => ({ binding, resource })),
+      // Only read for views of the Mandelbrot set.
+      {
+        binding: LADDER_BINDING,
+        resource: { buffer: device.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE }) },
+      },
+    ],
   });
   const target = device.createTexture({
     size: [width, height],

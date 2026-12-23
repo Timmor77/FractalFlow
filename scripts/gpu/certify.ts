@@ -15,7 +15,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import shaderCode from "../../src/backends/webgpu/julia.wgsl?raw";
-import { WebGPUEngine, writeUniforms } from "../../src/backends/webgpu/engine";
+import {
+  LADDER_BINDING,
+  UNIFORM_FLOATS,
+  WebGPUEngine,
+  writeUniforms,
+} from "../../src/backends/webgpu/engine";
 import { loadCases } from "../../src/bench/cases";
 import { ITERATION_BUDGET } from "../../src/core/config";
 import { formatLog2 } from "../../src/core/magnitude";
@@ -32,7 +37,7 @@ const BATCH = 256;
 // The iteration of julia.wgsl, instrumented: same expressions, same order.
 function recorder(): string {
   const begin = shaderCode.indexOf("fn iterate(");
-  const end = shaderCode.indexOf("// Colour of one sample");
+  const end = shaderCode.indexOf("// Smooth iteration count of one sample");
   const replace = (code: string, from: string, to: string): string => {
     const parts = code.split(from);
     if (parts.length !== 2) {
@@ -45,9 +50,9 @@ function recorder(): string {
   body = replace(body, "var iter = 0u;", "var iter = 0u; path[at] = z;");
   body = replace(
     body,
-    "let z4 = squarePlusC(squarePlusC(squarePlusC(squarePlusC(z))));",
-    "let z1 = squarePlusC(z); let z2 = squarePlusC(z1); let z3 = squarePlusC(z2); " +
-      "let z4 = squarePlusC(z3); path[at + iter + 1u] = z1; path[at + iter + 2u] = z2; " +
+    "let z4 = squarePlusC(squarePlusC(squarePlusC(squarePlusC(z, c), c), c), c);",
+    "let z1 = squarePlusC(z, c); let z2 = squarePlusC(z1, c); let z3 = squarePlusC(z2, c); " +
+      "let z4 = squarePlusC(z3, c); path[at + iter + 1u] = z1; path[at + iter + 2u] = z2; " +
       "path[at + iter + 3u] = z3; path[at + iter + 4u] = z4;",
   );
   body = replace(
@@ -93,6 +98,7 @@ class Recorder {
     const pixelBuffer = make(n * 8, STORAGE | COPY_DST);
     const pathBuffer = make(n * STRIDE * 8, STORAGE | COPY_SRC);
     const countBuffer = make(n * 4, STORAGE | COPY_SRC);
+    const ladderBuffer = make(16, STORAGE);
     const readback = make(pathBuffer.size + countBuffer.size, COPY_DST | MAP_READ);
     device.queue.writeBuffer(uniformBuffer, 0, uniforms);
     device.queue.writeBuffer(
@@ -113,6 +119,8 @@ class Recorder {
           { binding: 3, resource: { buffer: pixelBuffer } },
           { binding: 4, resource: { buffer: pathBuffer } },
           { binding: 5, resource: { buffer: countBuffer } },
+          // Only read for views of the Mandelbrot set.
+          { binding: LADDER_BINDING, resource: { buffer: ladderBuffer } },
         ],
       }),
     );
@@ -138,7 +146,14 @@ class Recorder {
       }
       return { x, y, count, path };
     });
-    for (const buffer of [uniformBuffer, pixelBuffer, pathBuffer, countBuffer, readback]) {
+    for (const buffer of [
+      uniformBuffer,
+      pixelBuffer,
+      pathBuffer,
+      countBuffer,
+      ladderBuffer,
+      readback,
+    ]) {
       buffer.destroy();
     }
     return recorded;
@@ -193,6 +208,8 @@ export async function main(gpu: GPU, options: string[]): Promise<number> {
   try {
     for (const validationCase of await loadCases(readRepositoryFile)) {
       const { id } = validationCase;
+      // The certificate works from the original coordinates.
+      if (validationCase.view.iterationsBefore !== undefined) continue;
       if (only !== undefined && !only.includes(id)) continue;
       // The app's own budget, not the cap of the reference.
       const view = { ...validationCase.view, maxIterations: undefined };
@@ -208,7 +225,7 @@ export async function main(gpu: GPU, options: string[]): Promise<number> {
         Math.floor(random() * height),
       ]);
       const region = { image, tile: { x: 0, y: 0, width, height } };
-      const uniforms = new Float32Array(56);
+      const uniforms = new Float32Array(UNIFORM_FLOATS);
       writeUniforms(uniforms, new Uint32Array(uniforms.buffer), view, plan, region);
       const recorded: Recorded[] = [];
       for (let i = 0; i < points.length; i += BATCH) {

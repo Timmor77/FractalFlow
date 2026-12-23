@@ -19,10 +19,20 @@ export async function main(gpu: GPU, options: string[]): Promise<number> {
   console.log(`adapter: ${name}\n\n${REPORT_HEADER}`);
 
   const rows: ReportRow[] = [];
-  for (const { id, view, width, height, reference } of await loadCases(readRepositoryFile)) {
-    const comparison = compareCounts(await engine.renderRaw(view, width, height), reference);
-    const skipped = engine.plan(view, { width, height }).jump.iterations;
-    const viewHeight = formatLog2(view.log2Scale, 0);
+  for (const { id, view, width, height, reference, log10Height } of await loadCases(
+    readRepositoryFile,
+  )) {
+    const before = Number(view.iterationsBefore ?? 0n);
+    const counts = await engine.renderRaw(view, width, height);
+    const comparison = compareCounts(
+      counts,
+      reference,
+      width,
+      before,
+      before + (view.maxIterations ?? Infinity),
+    );
+    const skipped = before + engine.plan(view, { width, height }).jump.iterations;
+    const viewHeight = formatLog2(log10Height * Math.log2(10), 0);
     rows.push({ id, height: viewHeight, skipped, comparison });
     console.log(reportLine(id, viewHeight, skipped, comparison));
   }

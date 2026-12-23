@@ -7,71 +7,122 @@
 ![CUDA](https://img.shields.io/badge/CUDA-C%2B%2B-76b900)
 [![Technical report](https://img.shields.io/badge/Technical_report-PDF-b31b1b.svg)](paper/main.pdf)
 
-A Julia set explorer that zooms, in the browser, down to a view height of
-**10⁻¹⁰⁰⁰**, and draws that view as fast as the first one: about 1 ms of GPU time for
-a 1080p frame on an Apple M5 Pro, at any depth. The first thousands of iterations of
-the whole picture are summed up in one polynomial with a proven error bound, so the
-GPU never sees the depth. The same method runs in **WGSL** (WebGPU) and in **GLSL**
-(WebGL2), and both are checked pixel by pixel against arbitrary precision.
+A Mandelbrot and Julia explorer **with no bottom**, in the browser and in real time. Zoom
+anywhere, into the mini-Mandelbrots too: a view 1e-117 high is planned in under a
+millisecond and drawn in one. Or go straight to a magnification of a **googolplex**,
+10^(10^100).
 
-**[▶ Open the live demo](https://timmor77.github.io/FractalFlow/)**. To reach the
-bottom at once, drag the **Depth** slider of the panel to its right end and let go. To
-travel there, press **Dive**: ten times deeper every second, about 17 minutes to 10⁻¹⁰⁰⁰.
+It rests on three ideas, each with its proof and its measurements:
 
-<p align="center">
-  <a href="https://timmor77.github.io/FractalFlow/#x=0x0.488e46951f0c64746f6fb2848af7aeaf8c78c52c49fa0cf6facae19cd80c8400ac4bc2a3cfb8eb51f197202621dcb3a29f528b7f7fcbfffb032133926a0b27d0012ed425f042d992dca08341de062a282d189185ff22d8e926013970df78d476601eb94559ebd32d73b00e57b69b4d86d388097f1daca8e4dea4e4cfa5c66fcd30bd8465a034a6f0c1a56fdc504f30852418ed2c7e3a74150351c763d7be5157ca4176f446633d6375b562be3b8d2c21195f9a370b7cc69400d701e6b8819229eb13faf170b9eebc87c927a886d9fb7ab61c4bb366ea22018009ef5fff770924bd2b678019e9162780d2d34b970ce638130c769202c5b1373c5138552447acd72ab03a2d8155117a5213b311de0e586429425480cb24621127f9fbc1ee7dcf1069c024cf021bc9f31575859ac962ec944e3929c1787a4658fe0aea6968ac903c623bacc30cc72305d8dc34f765ea767cb088b674f2802349bc723f137983d5ad28d94d84a920f8bf452c3812fdadd1f66f550896ef2d4518e96fd3285712607db6b187430d67d4e66e2fa273aee9bc285aa0d2403b2e7887a7e7b589c2efdba9b914aba27c&y=0x0.1c89ea4558c4749d40099030db7687e28375f2452101465f2a648c4a5e0f3e2b3132fdaf3037de701f7e6f8c24f6ecc1372b86d36935f07f793dbfb44b2c27e295f730b1e70033f9dcffb388b8d968bfd12ef6a0a13d8a70319c6d0e0891bab13bc4492da7d3ad87c8a391d33fd7932431338db72da77de69a94402160ed7b57b770526a74003fbb8856604da346629802628d5ec00f1005f5466888ccf8653236a94dfed46f3441db332b409ff74f3ac822c45dbb87c2b29becbb84605741f753a4b82501a32d372f5f74678cd69793c5fc9b3632a50a2a15d9d428e95fe8b39da638fbaffb91741dcd8604482ec86be249ce678574adc4871da35a40b1bc0f5945ba0c2d979924506d2fa96019ee0b096e6fbc2e5406c918b031ae9f0bcaa243a54c6a9456b4c09a93c5436b2e4ce6a3bb4f47f8b8168a7346dc7259dbac88cb78b49db97a9a8ba40497c5aa315d806eb7acf1339b4c0114a47390f774e91e6ea98234494860f08e95c32d331542c647cd3a1e4fd01e8401e65b6ee3e78c44f8f32ca89dc84b81fa1a1852e7f656c7cb336f918c9198574c09aac748e51b488fb405c80dc&s=1.000000000e-1000&cx=-0.8&cy=0.156&p=0"><img src="docs/deep-zoom.png" width="820"
-       alt="Spiral of a Julia set at a view height of 1e-1000"></a>
-</p>
+- the first iterations of a whole picture are one polynomial, so the GPU does the same work
+  at every depth ([Zooming for free](docs/depth-free-zoom.md));
+- a view deep in a fractal is the same picture as a larger view further along its orbit, so
+  the camera can move there and keep short coordinates for ever
+  ([A zoom without a bottom](docs/infinite-zoom.md));
+- next to a small copy of the Mandelbrot set, each passage of an orbit close to 0 is one
+  polynomial, whether it takes ten iterations or ten million
+  ([The Mandelbrot set, anywhere](docs/anywhere.md)).
 
-*A view height of 10⁻¹⁰⁰⁰. Direct iteration would need a thousand digits per pixel;
-here the first 14,509 iterations are one polynomial, evaluated in `f32`. The link opens
-this exact view: its centre, to a thousand digits, is in the URL.*
-
-## Highlights
-
-- **Depth is free.** The GPU time of a frame is the same at 10⁻¹ and at 10⁻¹⁰⁰⁰. At
-  10⁻²⁰, where the previous engine stopped, this one is 18 to 28 times faster on the
-  same GPU ([measurements](#what-depth-costs)).
-- **A certificate, not an impression.** The polynomial moves no pixel by more than a
-  thousandth of a pixel, by a bound computed for each frame. And for 5,099 sampled
-  pixels, down to 10⁻¹⁰⁰⁰, exact arithmetic finds a point less than a hundredth of a
-  pixel away whose true orbit gives exactly the value drawn ([Correctness](#correctness)).
-- **The same depth everywhere.** The WebGL2 fallback used to stop at 10⁻⁴ or 10⁻¹³
-  depending on the driver. It now runs the same algorithm, to the same depth.
-- **Interior proved, not assumed.** When `c` has an attracting cycle, a pixel that
-  falls into it is recognised and stops, instead of running out its iterations.
-- **Validated in CI.** Every push compiles both shaders with Chrome's compilers and
-  compares sixteen views with arbitrary-precision references.
-- **16K export from the browser**: tiles and a streaming PNG encoder, 9 samples per
-  pixel, 7 seconds ([Export](#export)).
-- **A native CUDA renderer** with the previous method in `f64`, and a
-  [technical report](paper/main.pdf) on it, built from frozen and hashed measurements.
-
-How it works, with the proof and the prior art:
-**[Zooming for free](docs/depth-free-zoom.md)**.
+**[▶ Open the live demo](https://timmor77.github.io/FractalFlow/)**. Pick a set, then
+press **Dive, endlessly** and watch, fly to the **nearest mini-Mandelbrot**, or go
+**straight to a depth**: *googol* is one click away.
 
 <p align="center">
   <img src="docs/app.png" width="820"
-       alt="The app at a view height of 1e-1000: stats overlay, palettes, Mandelbrot c-picker, depth slider, export size">
+       alt="The app on a medallion of the Mandelbrot set at 1e-117, lit as a relief: stats overlay, choice of the set, palettes, relief, dive, nearest mini-Mandelbrot, depth field, export">
 </p>
 
-*The app at the bottom. Top left: backend, position, iterations skipped. Bottom right:
-palettes, a mini-Mandelbrot map to pick the Julia parameter `c`, the depth slider and
-the Dive autopilot, PNG export, shareable link.*
+*The Mandelbrot set in a view 8.7e-118 high, around a copy of itself of period 6,596 that is
+still 29 orders of magnitude smaller. Top left: iterations skipped, place, depth. Bottom
+right: the set, palettes, relief, the dive, the nearest copy, a field for any depth, PNG
+export, shareable link. For a Julia set, a mini-Mandelbrot map picks the parameter `c`.*
+
+## Highlights
+
+- **Any point, small copies included.** The Mandelbrot set can be explored by hand anywhere,
+  to 1e-1050 and further. One key flies to the nearest mini-Mandelbrot, whose centre is
+  computed to hundreds of digits on the way.
+- **Any depth.** Dive for ever, or type a depth: 1000, a million, 10^100. Steering, going
+  back up, sharing and exporting work the same way everywhere.
+- **Fast from nothing.** On eighteen public benchmark scenes, in 4K and from a cold start, a
+  laptop takes 7 to 160 ms down to 1e1000, a copy in a copy of period 951,094 half a second,
+  and falls behind the native programs past that depth
+  ([measurements and caveats](docs/anywhere.md#time)).
+- **Depth is free.** The GPU time of a frame is the same at 10⁻¹ and at 10⁻¹⁰⁰⁰, about
+  1 ms at 1080p on an Apple M5 Pro. At 10⁻²⁰, where version 1 stopped, that is 18 to 28
+  times faster ([measurements](#what-depth-costs)).
+- **Checked against the truth.** 37 views, down to 10⁻¹⁰⁰⁰ for the Mandelbrot set and
+  10⁻¹⁰⁰⁰⁰ for a Julia set, are compared pixel by pixel with a direct iteration in exact
+  integers, thousands of digits long ([Correctness](#correctness)).
+- **A certificate for single pixels.** For 5,099 sampled pixels, exact arithmetic finds a
+  point less than a hundredth of a pixel away whose true orbit gives exactly the value
+  drawn.
+- **The same everywhere.** WebGPU (WGSL) and WebGL2 (GLSL) run the same algorithm to the
+  same depth. Every push compiles both with Chrome's compilers and validates them.
+- **Relief**: the picture lit as a landscape, live, at no measurable cost.
+- **16K export from the browser**: tiles and a streaming PNG encoder, 9 samples per
+  pixel, 7 seconds ([Export](#export)).
+- **A native CUDA renderer** with the version 1 method in `f64`, and a
+  [technical report](paper/main.pdf) on it, built from frozen and hashed measurements.
 
 ## Gallery
+
+Around small copies of the Mandelbrot set. Each picture opens the live demo on that exact
+view.
 
 <table>
   <tr>
     <td align="center">
-      <a href="https://timmor77.github.io/FractalFlow/#x=0x0.4b6a0ec27a1b720b10eed1fcb5ab267b0dc64e82ab30f36f13dadce5c62005e25f1294a0511a26041380151bf3a0939b6681e2c100c993471685c16869d6cb9888e674b9a7b4286e5634e5a2602ff4e0c3cdc5b221b3b5c8df408b6b2a8e86811e75e6d17cf61a50bb55a83b7f946e2413ae99359967d14b76bc2861888b24ec0ba63ddfdc7bb2c5f0dd02808002c2b09a39f4e82e4bb318a80fb519315af719dba040ae2500af0138fa24c00c7283353b95a5d57642abf9bf7d90d13705d10196192cf86759bcd20c0c1b30863444239cdf969dbcaca0042ddaa9ee78b0e23c8e9f7b72b77f770f28dce3f4caa87c01f47b88add6b91d03b55d9b87825e112b762a900b82e20859da4230efd3348c690e4ac56f5e470f3cf64148a11276b7eda664b46e47c7de2392fe07695d9de6a480f381b6de650f4a0717da5d4eca7d0981d122d73833234ea87861605376eaeb451abc26a6452abfae4e6b540542d42a24e2f10b27edc579527962c81e1b8831663dbba4f5a0155fd64f67c5ec073492478bcd7e0945449649a849e060dd2212aad3a35e6e87e76b2c05371aff60654146d56fcce4&y=0x0.08e3dfe7b3a4844e9ee2d7facc9dd5edd9ae4620e24202a25842c48116194dc16ddb972c6f3da5b3f2d034556144cca6c90353cd2398e0f7b6326fa803e0ac8c398b674f3e81007da665cec0342948a584edc962d20e3e2e23da6499acb775ad8d446fbfd13226ff0c7cc62d30607ac9e86efded1b3d66f5be94bb0abf0a7724674d4870be353c42ed145c0ef0b6b684c5c74096fcfbd13e916da3bd9b4cca2de3be22c6bc730d9ba3e74f2da6e7d19534b08293a3d6ae79f089cfd6fe27d3efcd981c8eb9274c694ac9dd80be1cc6fed04ec6f35a030b6b575e02406527eefd1710c9d4b7b88f354893515c84a9584a9df411b58cee95b0a624811a0674095b84bf92f0f5f310847d764bf8d8505bdef1a8956375b16770c946613f19c9a1438487cbb729b2081130e4b1ec23c370623633657f1ed1cf2274f6aa5ad965bfe3fa22c12db12b845d0a9812e55a9a77e54c0d5307a5bf5d1247a4b18e33ca6803389f0a3cdf6ad019a13a383c00cd8f46d5e986f128df53224b4af1924758fa0a10bce85a7a67c3d04910508acea359c7c8c229efb548eea8d832a019702901b4f3b837f57e&s=1.000000000e-1000&cx=0.285&cy=0.01&p=0"><img src="docs/gallery/spirals-1e-1000.png" width="400"
-         alt="Beads of the Julia set for c = 0.285 + 0.01i at a view height of 1e-1000"></a><br>
-      <code>c = 0.285 + 0.01i</code>, 10⁻¹⁰⁰⁰
+      <a href="https://timmor77.github.io/FractalFlow/#x=0x-0.8fdec07ae0045a6270a82d5da1aeebc0cce1bc07a26910d07255895e9a54c9d854fb5fe63392d4d64bd2940248023c76704a1463acee1&y=0x0.a4686287d652192d6925914817a55167301aa9bd0a6b8b94d888b75487915a7092ed6332489459d013324ae42843d9a8b816de7a8946a8&s=8.721429602e-118&m=1&cx=-0.8&cy=0.156&p=0&l=1"><img src="docs/gallery/mandelbrot-medallion-1e-117.png" width="400"
+         alt="Medallion of concentric feathered rings, lit as a relief"></a><br>
+      <code>1e-117</code>, around a copy of period 6,596
     </td>
     <td align="center">
-      <a href="https://timmor77.github.io/FractalFlow/#x=0x0.011a8e12ecb49474e819484138fc24d2140905e23697a2424672e915211c22263b614402c3839f3ca1ee549a612385a22d31c4a1f49eb0e31d0601a0e1ade62e13567563810354b3017e8c77bc4051547e46b3b08f5ffd3dbf5f5cdecbe359a9d39a7ca4a5a5f299ba87a7eb795a1ee77ebf9a0a80cab82546daa1985ee61bee4a8b3fc843389c975e218fa6e43d6bb839f3f9b73c500daa98a39c999e49954a0ae2e98c2029795caf2ef09700b575832e399053586a4fd13e57bcece0ce271630259df1ad0b698c3db99adcaa08f942c1b3aa8c783f44fd94755d5a064cfcd526bc62a9bd73016225b16893e934916c0982760078311988a2790ad65f7bab5cc4a5778b94f221c9d7a94d15fb3ba2a3dfe8f31418c7e738598f0c46577eeb3a0c9a72357d7d121a86b2843e10e8e112a75a22446954a7c664e538441a37b0bf826ac2c46b4c828ba9a0aa076f1d516258ab45b9a7f262c5b1752ac04ddb21e6db433849ed156a1c158721de3ff62b09aeee187adfd2c18606cd59bb668702ecb915e88beff3abaa470925f03c9d2026c8f944b58b949aaa88d320dba66f2f697de42a66a9c&y=0x0.28432b4ad37c455d66f11a6e28132fa1b5c817749c6631a7a844bb8b5459e8ecbfe7fe2fb3112520a2d1428ef629051b49f4414919f2e64106d1dd00e85a487ffbf7fe0fee13d4691256a75d275590b0db0d17e55e46c619647f471ac30159c4a205e937965c72f45aed23beb9ee6a0214a8df2674375263887a1193366fdc463e15fa0a8d2c75d74897ba60869831a1410f69939d1c1cf5880dc19dec9373c9d4797e99d0155c1e0335e55bded2472fec55a9bbb88244d24c4ab285f9c0ccc7f86b400ac98a78f07dc24706245df4513086d5f00050ebc943f46457214e8c6ba52e605027f903f86bd83399b271b784bfc1cbd075d1a8524aeab01b2ddc6d63ab5bbd57ab22c2496bfaf3ef57573b81097b416e3a74abd6c44a39d6f958ea0755fd0be77bc87fae3e9bc2904cccc104d6b2ae9241c7bd9491c5d02879600947b42b87ee96109013e6eec9e74fd8690598a65c0830bbaea3730a3e98c9bdcd6c03a7a5566175e685aa88864cee142a59fc5b01a90ac76fda54a2c3c6c2283262ee5da416da005068301724565cc1ceec93773f874df41a9044e245177177e1446e060d90518&s=1.000000000e-1000&cx=-0.4&cy=0.6&p=4"><img src="docs/gallery/seahorse-1e-1000.png" width="400"
-         alt="Rosettes of the Julia set for c = -0.4 + 0.6i at a view height of 1e-1000"></a><br>
-      <code>c = -0.4 + 0.6i</code>, 10⁻¹⁰⁰⁰
+      <a href="https://timmor77.github.io/FractalFlow/#x=0x-1.c84562e12be0c88e6a5bca75185e802741bd925767e37cb68eaa8c6372cab303bb20b81d7&y=0x-0.03773c517faf7894281d484510a2b32ac209f709dadac0fe2d4c4b466d559816be9f877458&s=8.040756765e-75&m=1&cx=-0.8&cy=0.156&p=2"><img src="docs/gallery/mandelbrot-flake-1e-74.png" width="400"
+         alt="Dark six-pointed flake on an ember background"></a><br>
+      <code>1e-74</code>, around a copy of period 2,329
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <a href="https://timmor77.github.io/FractalFlow/#x=0x-1.40a743f2e72dbd775b7281fa1a9bc83b1aed316dae35a24aff5931fde49852c8b72f60fbef97d938cf03edbfad&y=0x0.0a9f6686b813fb397756ec33a460db86a9b821b98587d03215ba76f5732ec75c0dfc9071ae0b869522585a95eb&s=2.136937371e-94&m=1&cx=-0.8&cy=0.156&p=0&l=1"><img src="docs/gallery/mandelbrot-lace-1e-94.png" width="400"
+         alt="Lace of spirals around a rosette, lit as a relief"></a><br>
+      <code>1e-94</code>, around a copy of period 6,915
+    </td>
+    <td align="center">
+      <a href="https://timmor77.github.io/FractalFlow/#x=0x-0.8fdec07ae0045a6270a82d5da1aeebc0cce1bc07a26910d07255895e9a54c9d854fb5fe63392d4d64bd2940248023c76704a1463acee0f3de28f772069cbd9d21db48&y=0x0.a4686287d652192d6925914817a55167301aa9bd0a6b8b94d888b75487915a7092ed6332489459d013324ae42843d9a8b816de7a8946acfdba4799be893354549086c&s=2.031877824e-146&m=1&cx=-0.8&cy=0.156&p=0"><img src="docs/gallery/mandelbrot-copy-1e-146.png" width="400"
+         alt="A small copy of the Mandelbrot set in rings of colour"></a><br>
+      <code>1e-146</code>, the first of these copies itself
+    </td>
+  </tr>
+</table>
+
+A googolplex deep, where the position of the view has more digits than there are atoms in
+the observable universe. The links are 450 characters long.
+
+<table>
+  <tr>
+    <td align="center">
+      <a href="https://timmor77.github.io/FractalFlow/#x=0x-1.231d7b1def89d1dd16042c62c285c2e993314&y=0x0.97de72919d8f686853875ebf49f62d367af918&s=7.789395188e-31&m=1&k=30&cx=-0.06053375604987595&cy=0.6673445798892044&p=0&d=9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999969_0.8915037379476161&r=3.013533181415757&n=931837813722739284709496841485286844667597034234906027868247854312585901542723187373510050952187113233"><img src="docs/gallery/mandelbrot-spiral-googolplex.png" width="400"
+         alt="A spiral of the Mandelbrot set, magnified a googolplex times"></a><br>
+      Mandelbrot set
+    </td>
+    <td align="center">
+      <a href="https://timmor77.github.io/FractalFlow/#x=0x-0.67994642a281017a0e3c80fdb97da5bb2cc36&y=0x-0.64f25e141066d07cf5d2bb8cad5013a36fc1b&s=7.670285260e-31&m=1&k=15&cx=-0.3954579978748396&cy=-0.6708000481505585&p=2&d=9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999969_0.8848115157668417&r=2.1303541411901588&n=289469191509858358118831684971606931375967587100104736674580692664573995840600300755762128805196560771"><img src="docs/gallery/mandelbrot-stars-googolplex.png" width="400"
+         alt="Star-shaped branches of the Mandelbrot set, magnified a googolplex times"></a><br>
+      Mandelbrot set
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <a href="https://timmor77.github.io/FractalFlow/#x=0x0.be460d981046a5d3f090564bf10dda6c226f98&y=0x0.3c85b6ff4ca258cd5b76c01ab82fe830770b4&s=7.759588709e-31&cx=0.285&cy=0.01&p=0&d=9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999969_0.8898387024512004&r=-1.8358285921973536&n=1181369410408669102544615926002644648639710031152591360677638712735077697926478311438125158961667232287"><img src="docs/gallery/julia-beads-googolplex.png" width="400"
+         alt="Beads of a Julia set, magnified a googolplex times"></a><br>
+      Julia set, <code>c = 0.285 + 0.01i</code>
+    </td>
+    <td align="center">
+      <a href="https://timmor77.github.io/FractalFlow/#x=0x-1.5af668cd4fc9d9135af7c4a0bb54604ffa35f&y=0x0.61a0849ae0cb41f8f976a60b6104917cc76158&s=7.805664926e-31&cx=-0.4&cy=0.6&p=4&d=9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999969_0.8924099043921885&r=2.5092067338514443&n=1355957930927556305478620587460222228834071123665164286982155119128960819276492742255197140421949954557"><img src="docs/gallery/julia-rosettes-googolplex.png" width="400"
+         alt="Rosettes of a Julia set, magnified a googolplex times"></a><br>
+      Julia set, <code>c = -0.4 + 0.6i</code>
     </td>
   </tr>
 </table>
@@ -155,10 +206,21 @@ very simple: sixteen coefficients give it to a thousandth of a pixel.
    iterations (36,000 of them around a fixed point at 10⁻¹⁰⁰⁰), then iterate `z² + c`
    from there in plain `f32`. The picture has ordinary size by then.
 
-The shader receives no reference orbit and no tiny number, and costs the same at every
-depth. The derivation, the proof of the bound and the measurements are in
-[Zooming for free](docs/depth-free-zoom.md), with the sources: the ingredients are
-known, their combination for Julia sets we have not seen elsewhere.
+3. **When the coordinates grow long**: push the camera forward. A small view around a
+   point and a larger view around its `k`-th iterate are the same picture, up to a
+   rotation. The position is short again, the zoom goes on, and around a fixed point any
+   number of turns, a googol of them if need be, is one formula.
+4. **In the Mandelbrot set** each pixel has its own `c`, and next to a small copy the
+   orbits come back so close to 0 that a `float32` forgets where they were. For each scale of
+   that distance the CPU prepares one more polynomial, the *rungs of a ladder*; a pixel takes
+   one per passage. Deep down, where no copy is near, the set looks like a Julia set (Tan
+   Lei, 1990), and the camera crosses over to that one.
+
+The shader receives no reference orbit, and costs about the same at every depth. The
+derivations, the proofs and the sources are in [Zooming for free](docs/depth-free-zoom.md),
+[A zoom without a bottom](docs/infinite-zoom.md) and
+[The Mandelbrot set, anywhere](docs/anywhere.md). Most of the ingredients are known; we have not
+seen them put together this way elsewhere.
 
 ## Architecture
 
@@ -167,10 +229,20 @@ src/
   core/
     fixedPoint.ts       # arbitrary-precision points on BigInt
     orbit.ts            # reference orbit, in as many bits as each step needs
+    descent.ts          # the endless zoom: pushes the camera along its orbit
+    parameter.ts        # c in any precision; Misiurewicz points of the Mandelbrot set
+    depth.ts, bigLog.ts # depths of any size; logarithms in arbitrary precision
     jump.ts             # the polynomial and its certified error bound
+    blob.ts             # the same for the Mandelbrot set, in two variables, with rebasing
+    criticalOrbit.ts    # orbit of a parameter, with its derivatives summed up
+    ladder.ts           # one polynomial per scale for the passages close to 0
+    nucleus.ts          # small copies: period, centre to any precision, size
+    scout.ts            # the way down from copy to copy; runs in a worker
+    crossing.ts         # where the camera leaves the Mandelbrot set for a Julia set
+    kfr.ts              # locations saved by other deep-zoom programs
     attractor.ts        # interior trap: a disc no orbit leaves
     planner.ts          # view -> what the shaders receive; caches the orbit
-    landing.ts          # finds a point of the Julia set to dive to
+    landing.ts          # finds a point of the set to dive to, at any depth
     viewport.ts         # camera: inertial zoom-at-cursor, pan, dive
     frameLoop.ts        # render on demand: every frame in motion, one sharp frame at rest
     refinement.ts       # then 4 and 16 samples per pixel
@@ -191,7 +263,7 @@ cuda/
 validation/             # deep cases, exact references, measured results
 scripts/
   gpu/                  # validation, certificate and benchmark without a page; headless Chrome
-  deep_reference.py     # ground truth in exact integers, down to 1e-1000
+  deep_reference.py     # ground truth in exact integers, down to 1e-10000
   shadow_certificate.py # exact point behind each pixel
   reference_julia.py    # mpmath ground-truth renderer + CPU baseline
   validate_release.py   # the report's release matrix: CUDA vs mpmath, with thresholds
@@ -208,8 +280,8 @@ tile of a larger picture off-screen. Everything numerical happens before it, in
 
 | Backend | Method | Zoom floor | Role |
 |---------|--------|------------|------|
-| WebGPU  | polynomial jump, then `f32` | `1e-1000` (deepest validated view) | Primary browser renderer |
-| WebGL2  | the same | `1e-1000` | Browsers without WebGPU |
+| WebGPU  | pushed camera, polynomial jump, ladder, then `f32` | none (1e-9000 right next to a small copy) | Primary browser renderer |
+| WebGL2  | the same | the same | Browsers without WebGPU |
 | CUDA    | perturbation, `f64` deltas, double-double centre | `1e-20`, degrades past `1e-24` | Native renderer, subject of the technical report |
 
 ## Export
@@ -307,11 +379,11 @@ uv run python scripts/benchmark.py --dir paper/data/benchmark
 
 ### The browser against arbitrary precision
 
-Sixteen views, from the whole set to `1e-1000`: the six of the technical report, and ten
-deeper ones iterated directly in exact integers
-([`scripts/deep_reference.py`](scripts/deep_reference.py)), including points where the
-method could be expected to break (critical points, a basin boundary, `c` next to the
-cardioid). What is compared is the escape time of every pixel, not its colour. A sample:
+37 views: the six of the technical report, and deeper ones down to `1e-10000`, iterated
+directly in exact integers ([`scripts/deep_reference.py`](scripts/deep_reference.py)),
+including points where the method could be expected to break (critical points, a basin
+boundary, `c` next to the cardioid). The deepest are drawn twice, from their own
+coordinates and by a pushed camera (\*). What is compared is the escape time of every pixel, not its colour. A sample:
 
 | Case | View height | Iterations skipped | Interior flips | More than 1 iteration off | Median error |
 |---|---|---|---|---|---|
@@ -322,9 +394,19 @@ cardioid). What is compared is the escape time of every pixel, not its colour. A
 | Critical point | `1e-400` | 2 127 | 0 | 0 | 0 |
 | Typical point | `1e-1000` | 3 296 | 0 | 4.08% | 0 |
 | Repelling fixed point | `1e-1000` | 36 078 | 0 | 7.71% | 0 |
+| Typical point\* | `1e-10000` | 33 136 | 0 | 3.12% | 0 |
+| Mandelbrot set | `1e-100` | 812 | 0 | 0.05% | 0 |
+| Mandelbrot set | `1e-1000` | 8 230 | 0 | 0 | 0 |
+| Mini-Mandelbrot, period 2,627 | `1e-115` | 7 881 | 0 | 2.13% | 0 |
+| Mini-Mandelbrot, period 31,251 | `1e-351` | 125 004 | 0 | 1.39% | 0 |
+| A copy in a copy, period 953 × 16 | `1e-56` | 20 966 | 0.04% | 39.2% | 0.28 |
 
-*WebGPU, Apple M5 Pro ([all sixteen](validation/results/apple_m5_pro.csv)). WebGL2 and a
+*WebGPU, Apple M5 Pro ([all 37](validation/results/apple_m5_pro.csv)). WebGL2 and a
 software renderer (SwiftShader) pass the same gate.*
+
+*In the last row the counts are in the tens of thousands and change by dozens from one pixel
+to the next, so one iteration is little. What the gate looks at is whether a pixel shows
+something found within a pixel of there: 97.3% do, as many as in the Julia views.*
 
 **And the pixels that differ?** They sit where the escape time changes completely within
 a thousandth of a pixel, so no `f32` renderer can agree there. Rather than call that
@@ -333,6 +415,11 @@ computed back through exact square roots, which gives a point whose *true* orbit
 where the GPU's did, checks that point by direct iteration in exact integers, and
 measures how far it is from the pixel. Over 5,099 random pixels of 1080p frames, all of
 them are exact, at a distance of at most **0.0074 pixel**. In a 16K frame, at most 0.053.
+
+**And at a googolplex?** No pixel can be iterated there. The picture rests on a theorem
+with an explicit error bound, on code checked at every depth where a check is possible,
+and on a closed formula checked against exact coordinates
+([details](docs/infinite-zoom.md#evidence)).
 
 ### CUDA against arbitrary precision
 
@@ -378,16 +465,18 @@ rebased delta below ~`1e-13`; the `1e-16` case above scores 3 509 wrong pixels o
 
 ### Unit tests and CI
 
-What does not need a GPU is covered by a [vitest suite](tests/README.md) of 166 tests:
+What does not need a GPU is covered by a [vitest suite](tests/README.md) of 281 tests:
 the jump against direct iteration in exact integers, through a transcription of the
-shader (down to `1e-420`); its error bound; the interior trap; the camera's
-zoom-at-cursor invariant at `1e-900`; the PNG encoder against a decoder written
+shader (down to `1e-420`); its error bound; every rung of a ladder and the small copies,
+nested ones included; the pushed camera and the Mandelbrot crossing against exact
+coordinates; the interior trap; the camera's zoom-at-cursor
+invariant at `1e-900`, an endless dive and the way back up; the PNG encoder against a decoder written
 independently from the specification; the tile layout, the render loop on a fake clock,
 shared links, and a guard that the constants written by hand in WGSL, GLSL, CUDA and
 Python still agree. The panel and the pointer controls are not covered.
 
 CI runs the linters, the type-checker, the tests and the production build; compiles both
-shaders in headless Chrome and validates them on the sixteen views with a software
+shaders in headless Chrome and validates them on the 37 views with a software
 renderer; and re-derives references from source to compare them with the archived ones.
 The CUDA kernel cannot run there.
 
@@ -405,13 +494,20 @@ on-screen stats.
 
 **Controls:** mouse wheel = zoom to cursor · click-drag = pan · touch: one finger =
 pan, pinch = zoom · keyboard: arrows = pan, `+` / `-` = zoom · `R` = reset ·
-`S` = save PNG (`Esc` cancels).
+`D` = dive · `M` = nearest mini-Mandelbrot · `L` = relief · `S` = save PNG (`Esc` cancels).
+A `.kfr` location dropped on the page opens there.
 
-The bottom-right panel offers colour palettes, a mini-Mandelbrot map to pick the
-Julia `c` (drag the marker or type values), a depth slider, PNG export at 4K / 8K / 16K,
-and a **shareable link**: the view (centre, zoom, `c`, palette) lives in the URL hash.
-**Dive** finds a point of the Julia set in the current view and zooms towards it, one
-factor of ten per second, until you touch anything or reach the bottom.
+The bottom-right panel switches between the Mandelbrot set and Julia sets, and offers
+colour palettes, a mini-Mandelbrot map to pick the Julia `c` (drag the marker or type
+values), PNG export at 4K / 8K / 16K, and a **shareable link**: the view lives in the URL
+hash. **Dive, endlessly** finds a point of the set in the current view and zooms towards
+it, one factor of ten per second, until you touch anything; in the Mandelbrot set it goes
+from small copy to small copy. The **10^−** field takes any depth: `1000`, `1e6`, `10^100`,
+up to a thousand digits.
+
+By hand, the Mandelbrot set can be explored anywhere. At `1e-1050` the camera crosses over
+to the Julia set it resembles there, which goes on for ever but has no small copies; next to
+one it does not cross, and the zoom goes on to `1e-9000`.
 
 Two more pages, for measurements: `/?bench` (the cost of depth, against version 1) and
 `/?validate` (both backends against the references; dev server only, since the
@@ -425,6 +521,7 @@ npm install --no-save webgpu             # once, for the three below
 npm run gpu:validate                     # WebGPU engine against the references
 npm run gpu:certify                      # exact point behind each sampled pixel
 npm run gpu:bench                        # frame time against depth
+npm run gpu:scenes -- <directory>        # cold-start time of .kfr scenes, in 4K
 ```
 
 ## Run it: CUDA (NVIDIA)
@@ -489,8 +586,8 @@ uv run python scripts/film/render.py --out artifacts/fractalflow-zoom.mp4
 ## Roadmap
 
 Next: the polynomial jump in the CUDA renderer · a new edition of the technical report,
-which still describes version 1 · timings on more GPUs · the Mandelbrot set, where the
-argument needs a second variable. Past changes are in the [changelog](CHANGELOG.md).
+which still describes version 1 · timings on more GPUs, side by side with other programs ·
+faster arithmetic past `1e-1000`, where `BigInt` is the bottleneck. Past changes are in the [changelog](CHANGELOG.md).
 
 ## Stack
 
@@ -512,7 +609,9 @@ The reproducible technical report
 [*FractalFlow: Portable Deep-Zoom Julia Rendering with Perturbation Theory
 across WebGPU and CUDA*](paper/main.pdf) documents the version 1 engine and the CUDA
 renderer: numerical method, validation protocol and benchmark limitations. Version 2 is
-described in [Zooming for free](docs/depth-free-zoom.md). Citation
+described in [Zooming for free](docs/depth-free-zoom.md),
+[A zoom without a bottom](docs/infinite-zoom.md) and
+[The Mandelbrot set, anywhere](docs/anywhere.md). Citation
 metadata is in [`CITATION.cff`](CITATION.cff), which GitHub shows as
 "Cite this repository".
 

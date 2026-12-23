@@ -8,7 +8,8 @@ import { describe, it, expect } from "vitest";
 import { Viewport } from "../src/core/viewport";
 import type { BigComplex } from "../src/core/fixedPoint";
 import { complexFromNumbers, offsetInUnits, translate } from "../src/core/fixedPoint";
-import { VALIDATED_MIN_LOG2_SCALE } from "../src/core/config";
+import { DEAD_END_LOG2_SCALE, POP_LOG2_SCALE } from "../src/core/config";
+import { depthToNumber } from "../src/core/depth";
 
 const LOG2_10 = Math.log2(10);
 
@@ -92,37 +93,30 @@ describe("animation speed", () => {
       const vp = new Viewport();
       vp.nudgeZoom(400, 300, makeRect(800, 600), -20, isPinch);
       settleZoom(vp);
-      return vp.getZoomLevel();
+      return Math.log2(3) - vp.log2Scale;
     });
     expect(pinch / wheel).toBeCloseTo(5, 6);
   });
 });
 
 describe("zoom bounds", () => {
-  it("clamps setView into the validated range", () => {
+  it("does not zoom out past the default view", () => {
     const vp = new Viewport();
-    vp.setView(complexFromNumbers(0, 0), -5000);
-    expect(vp.log2Scale).toBe(VALIDATED_MIN_LOG2_SCALE);
-    expect(vp.isAtMaxDepth()).toBe(true);
     vp.setView(complexFromNumbers(0, 0), 10);
     expect(vp.log2Scale).toBe(2);
+    expect(vp.nudgeZoomByFactor(400, 300, makeRect(800, 600), 2)).toBe("blocked");
+    expect(vp.nudgeZoomByFactor(400, 300, makeRect(800, 600), 0.5)).toBe("zoom");
   });
 
-  it("reports 'blocked' only when pinned at a bound", () => {
+  it("ends where there is nothing more to see", () => {
+    // Off the Julia set a view is a flat gradient however small: the camera
+    // cannot be pushed on, and says so instead of zooming into nothing.
     const vp = new Viewport();
     const rect = makeRect(800, 600);
-    vp.setView(complexFromNumbers(0, 0), VALIDATED_MIN_LOG2_SCALE);
-    expect(vp.nudgeZoomByFactor(400, 300, rect, 0.5)).toBe("blocked"); // pushing deeper
-    expect(vp.nudgeZoomByFactor(400, 300, rect, 2.0)).toBe("zoom"); // backing off works
-  });
-
-  it("never reports a negative zoom level", () => {
-    const vp = new Viewport();
-    expect(vp.getZoomLevel()).toBe(0);
-    vp.setView(complexFromNumbers(0, 0), 2); // zoomed OUT past the default
-    expect(vp.getZoomLevel()).toBe(0);
-    vp.setView(complexFromNumbers(0, 0), Math.log2(1.5));
-    expect(vp.getZoomLevel()).toBeCloseTo(1, 12); // one 2x factor
+    vp.setView(complexFromNumbers(1.7, 1.2), DEAD_END_LOG2_SCALE - 500);
+    expect(vp.log2Scale).toBe(DEAD_END_LOG2_SCALE);
+    expect(vp.nudgeZoomByFactor(400, 300, rect, 0.5)).toBe("blocked");
+    expect(vp.nudgeZoomByFactor(400, 300, rect, 2.0)).toBe("zoom");
   });
 });
 
@@ -141,44 +135,120 @@ describe("pan", () => {
     expect(vp.getCenterYNumber()).toBeCloseTo(3.0, 12);
   });
 
-  it("still moves by a pixel at the zoom floor", () => {
+  it("still moves by a pixel at 1e-1000", () => {
     const vp = new Viewport();
     const start = complexFromNumbers(0.3, 0.1);
-    vp.setView(start, VALIDATED_MIN_LOG2_SCALE);
+    vp.setView(start, -1000 * LOG2_10);
     vp.panByPixels(-1, 0, 1000, 1000);
-    const moved = offsetInUnits(vp.center, start, VALIDATED_MIN_LOG2_SCALE);
+    const moved = offsetInUnits(vp.center, start, -1000 * LOG2_10);
     expect(moved.x).toBeCloseTo(1e-3, 12);
     expect(moved.y).toBe(0);
   });
 });
 
+// Reproducible randomness (Park-Miller).
+function sequence(seed: number): () => number {
+  let state = seed;
+  return () => (state = (state * 48_271) % 2_147_483_647) / 2_147_483_647;
+}
+
 describe("dive", () => {
-  it("brings the target to the centre and stops at the floor", () => {
+  it("goes on for ever, at a constant cost", () => {
     const vp = new Viewport();
-    const target = complexFromNumbers(0.4, -0.3, 4000);
-    vp.startDive(target);
-    expect(vp.isDiving).toBe(true);
-    let seconds = 0;
-    while (vp.advance(1000 / 60) && seconds < 2000) {
-      seconds += 1 / 60;
+    expect(vp.startDive(1.5, sequence(5))).toBe(true);
+    // 5000 seconds, in steps as long as the loop allows.
+    let longest = 0;
+    let digits = 0;
+    for (let i = 0; i < 50_000; i++) {
+      const start = performance.now();
+      expect(vp.advance(100)).toBe(true);
+      if (vp.iterationsBefore > 0n) {
+        longest = Math.max(longest, performance.now() - start);
+        digits = Math.max(digits, vp.center.bits);
+      }
     }
-    // One factor of ten per second, from 3 down to 1e-1000.
-    expect(seconds).toBeGreaterThan(995);
-    expect(seconds).toBeLessThan(1005);
-    expect(vp.isAtMaxDepth()).toBe(true);
-    expect(vp.isDiving).toBe(false);
-    expect(distance(vp.center, target, vp.log2Scale)).toBeLessThan(1e-6);
-  });
+    expect(depthToNumber(vp.depth)).toBeCloseTo(5000 - Math.log10(3), 6);
+    expect(vp.isDiving).toBe(true);
+    // 5000 digits deep, on coordinates of a few hundred.
+    expect(vp.log2Scale).toBeGreaterThan(-800);
+    expect(digits).toBeLessThan(4200);
+    expect(vp.center.bits).toBeLessThan(2000);
+    expect(longest).toBeLessThan(500);
+  }, 30_000);
 
   it("does not jump when it starts, and gives way to any input", () => {
     const vp = new Viewport();
-    vp.setView(complexFromNumbers(0.1, 0.1), -20);
     const before = vp.center;
-    vp.startDive(translate(before, 0.3, 0.2, -20));
+    expect(vp.startDive(1.5, sequence(5))).toBe(true);
     vp.advance(1000 / 60);
-    expect(distance(vp.center, before, -20)).toBeLessThan(0.02);
+    expect(distance(vp.center, before, vp.log2Scale)).toBeLessThan(0.02);
     vp.panByPixels(5, 5, 800, 600);
     expect(vp.isDiving).toBe(false);
+  });
+
+  it("refuses to start where there is nothing", () => {
+    const vp = new Viewport();
+    vp.setView(complexFromNumbers(1.7, 1.2), -10);
+    expect(vp.startDive(1.5)).toBe(false);
+  });
+});
+
+describe("any depth", () => {
+  it.each([50n, 1000n, 1_000_000n, 10n ** 100n])("goes straight to 10^-%i", (depth) => {
+    const vp = new Viewport();
+    expect(vp.goToDepth(depth, 1.5, sequence(3))).toBe(true);
+    const { whole, part } = vp.depth;
+    expect(whole + BigInt(Math.round(part))).toBe(depth);
+    expect(Math.abs(part - Math.round(part))).toBeLessThan(1e-9);
+    // And the dive carries on from there.
+    expect(vp.startDive(1.5, sequence(4))).toBe(true);
+    for (let i = 0; i < 100; i++) vp.advance(100);
+    expect(vp.depth.whole - depth).toBeGreaterThanOrEqual(9n);
+  });
+
+  it("comes all the way back up from 1e-1300, the way it went down", () => {
+    const vp = new Viewport();
+    const rect = makeRect(800, 600);
+    vp.startDive(1.5, sequence(6));
+    while (depthToNumber(vp.depth) < 1300) vp.advance(100);
+    vp.stopDive();
+    expect(vp.iterationsBefore).toBeGreaterThan(0n);
+    while (vp.log2Scale < 2) {
+      vp.nudgeZoomByFactor(400, 300, rect, 1e6);
+      settleZoom(vp);
+    }
+    expect(vp.iterationsBefore).toBe(0n);
+    expect(depthToNumber(vp.depth)).toBeCloseTo(-Math.log10(4), 6);
+    expect(vp.angle).toBeCloseTo(0, 6);
+  });
+
+  it("keeps the point under the cursor fixed across a push", () => {
+    // The rotation of the coordinates must not show: a drag to the right after a
+    // push still moves the picture to the right, by the same amount.
+    const vp = new Viewport();
+    vp.goToDepth(2000n, 1.5, sequence(3));
+    const target = vp.center;
+    vp.panByPixels(120, 0, 600, 600);
+    const offset = offsetInUnits(vp.center, target, vp.log2Scale);
+    expect(Math.hypot(offset.x, offset.y)).toBeCloseTo(0.2, 9);
+    expect(Math.cos(Math.atan2(offset.y, offset.x) - vp.angle)).toBeCloseTo(-1, 9);
+  });
+
+  it("goes back to the surface when the set changes", () => {
+    const vp = new Viewport();
+    vp.goToDepth(5000n, 1.5, sequence(3));
+    expect(vp.setParameter(0.285, 0.01)).toBe(true);
+    expect(depthToNumber(vp.depth)).toBeCloseTo(-Math.log10(3), 9);
+  });
+
+  it("starts from a link without knowing the way up", () => {
+    const vp = new Viewport();
+    const pushed = { gained: { whole: 10n ** 40n, part: 0.25 }, angle: 1, iterations: 5n };
+    vp.setView(complexFromNumbers(0.1, 0.1), -100, pushed);
+    expect(vp.depth.whole).toBe(10n ** 40n + 30n);
+    vp.nudgeZoomByFactor(400, 300, makeRect(800, 600), 1e12);
+    settleZoom(vp);
+    expect(vp.log2Scale).toBe(POP_LOG2_SCALE);
   });
 });
 

@@ -1,7 +1,8 @@
 // Stats overlay shown in the top-left corner.
 // Purely informative: active backend, position, depth, what the jump saved.
 
-import { formatLog2 } from "../core/magnitude";
+import type { Depth } from "../core/depth";
+import { deeper, formatPowerOfTen, shortInteger } from "../core/depth";
 
 export type StatsData = {
   // Active render backend ("WebGPU" or "WebGL2").
@@ -13,22 +14,25 @@ export type StatsData = {
   // Frames per second (rolling average), 0 while unknown.
   fps: number;
 
-  // Iterations the polynomial jump replaced.
-  jumped: number;
+  // Iterations no pixel had to run: those the camera has been through, and those
+  // the polynomial jump replaced.
+  skipped: bigint;
 
-  // Camera centre (float64 approximation, for display).
-  centerX: number;
-  centerY: number;
+  // Period of the small copy of the Mandelbrot set in view, 0 if there is none.
+  copyPeriod: number;
 
-  // log2 of the vertical size visible in the complex plane.
-  log2Scale: number;
+  // Camera centre (float64 approximation, for display), or null once the camera
+  // has left the original coordinates: there are too many digits to it.
+  center: { x: number; y: number } | null;
 
-  // Zoom level (1 level = ×2).
-  zoomLevel: number;
+  // The view height is 10^-depth.
+  depth: Depth;
 
-  // True when the maximum depth is reached.
-  atMaxDepth: boolean;
+  // Rotation of the picture with respect to the original one, in radians.
+  angle: number;
 };
+
+const LOG10_DEFAULT_HEIGHT = Math.log10(3);
 
 export class StatsOverlay {
   private readonly element: HTMLDivElement;
@@ -42,10 +46,17 @@ export class StatsOverlay {
   public update(data: StatsData): void {
     const fpsLine = data.fps > 0 ? `<div>fps: ${data.fps.toFixed(0)}</div>` : "";
     const jumpLine =
-      data.jumped > 0 ? `<div>iterations skipped: ${data.jumped.toLocaleString("en")}</div>` : "";
-    const limitLine = data.atMaxDepth
-      ? `<div class="stats-limit">⚠ maximum depth reached</div>`
-      : "";
+      data.skipped > 0n ? `<div>iterations skipped: ${shortInteger(data.skipped)}</div>` : "";
+    const copyLine =
+      data.copyPeriod > 0
+        ? `<div>mini-Mandelbrot: period ${shortInteger(BigInt(data.copyPeriod))}</div>`
+        : "";
+    const placeLines =
+      data.center === null
+        ? `<div>turned by ${((data.angle * 180) / Math.PI).toFixed(1)}°</div>`
+        : `<div>centerX: ${data.center.x.toExponential(6)}</div>
+           <div>centerY: ${data.center.y.toExponential(6)}</div>`;
+    const magnification = deeper(data.depth, LOG10_DEFAULT_HEIGHT);
 
     this.element.innerHTML = `
       <div class="stats-title">FractalFlow</div>
@@ -53,11 +64,10 @@ export class StatsOverlay {
       ${fpsLine}
       <div>frame setup: ${data.cpuMs.toFixed(2)} ms (CPU)</div>
       ${jumpLine}
-      <div>centerX: ${data.centerX.toExponential(6)}</div>
-      <div>centerY: ${data.centerY.toExponential(6)}</div>
-      <div>view height: ${formatLog2(data.log2Scale, 3)}</div>
-      <div>zoom: ×${formatLog2(data.zoomLevel, 2)}</div>
-      ${limitLine}
+      ${copyLine}
+      ${placeLines}
+      <div>view height: ${formatPowerOfTen(data.depth, -1)}</div>
+      <div>zoom: ×${formatPowerOfTen(magnification, 1, 2)}</div>
     `;
   }
 }
