@@ -33,8 +33,11 @@
 // Cauchy-type truncation bounds appear in the 2018 "Notes on Mandelbrot set".
 // docs/depth-free-zoom.md has the derivation, the measurements and the sources.
 
+import { mayLeave } from "./criticalOrbit";
 import type { ReferenceOrbit } from "./orbit";
 import type { Trap } from "./attractor";
+import type { Records } from "./pace";
+import { log2Record } from "./pace";
 import type { Scaled } from "./fixedPoint";
 
 // Degree of the polynomial evaluated by the shaders. A higher degree jumps a few
@@ -63,12 +66,6 @@ const CRITICAL_DROP = 8;
 function lowestSize(log2Radius: number): number {
   return 3 * Math.min(0, log2Radius) - 1000;
 }
-
-// An iteration counts towards the colour origin (JumpPlan.colorOrigin) while the
-// image of the view is smaller than COLOR_SIZE, fading out over the last
-// COLOR_FADE factors of two.
-export const COLOR_SIZE = 0.02;
-export const COLOR_FADE = 6;
 
 export type JumpStop =
   // Degree JUMP_DEGREE no longer describes the image to MAX_SHIFT pixels.
@@ -100,10 +97,6 @@ export type JumpPlan = {
   error: number;
   // Radius of the image of the view.
   size: number;
-  // How many iterations the view spends being small: the depth, counted in
-  // iterations. Real-valued and continuous in the zoom, so colours measured from
-  // it neither jump nor wash out on the way down. 0 for shallow views.
-  colorOrigin: number;
 };
 
 export type JumpRequest = {
@@ -111,10 +104,11 @@ export type JumpRequest = {
   log2Radius: number;
   // The same radius in pixels.
   radiusPixels: number;
-  // Radius of the view itself over the radius of the disc (1 when Z_0 is the
-  // centre of the view). Only the colour origin depends on it.
-  viewShare?: number;
   trap?: Trap | null;
+  // Radius of the disc no pixel may have left. Default: 2 (see CriticalOrbit).
+  bound?: number;
+  // Where to keep the records of the orbit, for the colours: log2 |g_n / 2Z_n|.
+  records?: Records;
 };
 
 function log2Of(value: Scaled): number {
@@ -128,7 +122,7 @@ function inUnits(value: Scaled, log2Unit: number): number {
 
 export function planJump(orbit: ReferenceOrbit, request: JumpRequest): JumpPlan {
   const D = JUMP_DEGREE;
-  const { radiusPixels, viewShare = 1, trap = null } = request;
+  const { radiusPixels, trap = null, bound = 2, records } = request;
 
   // g(q) = 2^E · Σ c_k q^k, |g - …| <= 2^E · t. E carries the depth; the
   // coefficients themselves stay near one.
@@ -151,8 +145,6 @@ export function planJump(orbit: ReferenceOrbit, request: JumpRequest): JumpPlan 
   const lowest = lowestSize(request.log2Radius);
 
   let log2Size = Math.log2(norm) + E;
-  const log2ColorSize = Math.log2(COLOR_SIZE / viewShare);
-  let colorOrigin = 0;
 
   for (;;) {
     let zx = orbit.x[n];
@@ -178,6 +170,11 @@ export function planJump(orbit: ReferenceOrbit, request: JumpRequest): JumpPlan 
     }
     const unit = 2 ** (2 * E - nextE);
     const z = Math.hypot(zx, zy);
+    if (records !== undefined) {
+      const log2A = log2Size - request.log2Radius;
+      // (Z is in units of 2^(nextE - E).)
+      records.add(n, log2Record(log2A, log2A, Math.log2(z) + nextE - E), 1);
+    }
 
     // One step of the Taylor model, into next*.
     if (linear && unit * norm > LINEAR_BELOW * 2 * z) {
@@ -236,7 +233,8 @@ export function planJump(orbit: ReferenceOrbit, request: JumpRequest): JumpPlan 
     if (n + 1 >= orbit.length) {
       orbit.advance(nextLog2Size);
     }
-    if (Math.hypot(orbit.x[n + 1], orbit.y[n + 1]) + (nextNorm + nextT) * 2 ** nextE > 2) {
+    const nextSize = (nextNorm + nextT) * 2 ** nextE;
+    if (mayLeave(Math.hypot(orbit.x[n + 1], orbit.y[n + 1]) + nextSize, nextSize, bound)) {
       stop = "escape";
       break;
     }
@@ -250,7 +248,6 @@ export function planJump(orbit: ReferenceOrbit, request: JumpRequest): JumpPlan 
     shift = nextShift;
     oneToOne = slope > 0;
     n += 1;
-    colorOrigin += Math.min(1, Math.max(0, (log2ColorSize - log2Size) / COLOR_FADE));
     const dropped = log2Size - nextLog2Size;
     log2Size = nextLog2Size;
 
@@ -294,6 +291,5 @@ export function planJump(orbit: ReferenceOrbit, request: JumpRequest): JumpPlan 
     oneToOne,
     error: t * unit,
     size: norm * unit,
-    colorOrigin,
   };
 }

@@ -14,10 +14,15 @@ import "./style.css";
 import { Viewport } from "./core/viewport";
 import { MisiurewiczPoint } from "./core/parameter";
 import { PlanePoint } from "./core/crossing";
+import { chainTo, levelsOf } from "./core/chain";
 import { ScoutClient } from "./core/scoutClient";
 import { FrameLoop } from "./core/frameLoop";
 import { Refinement } from "./core/refinement";
 import { serializeState, parseState } from "./core/urlState";
+import type { Copies } from "./core/urlState";
+import { levelAt } from "./core/level";
+import { turnBetween } from "./core/pace";
+import type { Floor } from "./core/nest";
 import { downloadBlob } from "./core/download";
 import { parseKfr } from "./core/kfr";
 import type { Renderer, ViewState } from "./core/types";
@@ -112,6 +117,8 @@ async function startApp(): Promise<void> {
       focus: viewport.focus,
       angle: viewport.angle,
       iterationsBefore: viewport.iterationsBefore,
+      phase: viewport.phase,
+      levels: viewport.levels,
       cx: viewport.parameter.x,
       cy: viewport.parameter.y,
       exactC: viewport.parameter,
@@ -139,7 +146,16 @@ async function startApp(): Promise<void> {
     renderer.resize(resolution);
     const moving = loop.isMoving;
     const grid = moving && resolution === 1 ? refinement.motionGrid : 1;
-    const info = renderer.render(buildView(grid));
+    let info = renderer.render(buildView(grid));
+    if (info.left !== null) {
+      // The view is about what surrounds the copy the camera is in: it goes there too.
+      const passage = viewport.goOutside(info.left);
+      if (passage !== null) {
+        const { hue } = renderer.render(buildView(grid));
+        viewport.turnPalette(turnBetween(info.hue, hue, passage));
+        info = renderer.render(buildView(grid));
+      }
+    }
     flat = info.flat;
 
     stats.update({
@@ -147,7 +163,9 @@ async function startApp(): Promise<void> {
       cpuMs: info.cpuMs,
       fps: loop.fps,
       skipped: viewport.iterationsBefore + BigInt(info.jumped),
-      copyPeriod: info.copyPeriod,
+      worth: viewport.copies.worth,
+      copyPeriod: info.copy?.period ?? 0,
+      copies: viewport.copies.count,
       center: viewport.isUnderway
         ? null
         : { x: viewport.getCenterXNumber(), y: viewport.getCenterYNumber() },
@@ -156,6 +174,14 @@ async function startApp(): Promise<void> {
     });
     panel.setDepth(viewport.depth);
     panel.setDiving(viewport.isDiving);
+
+    // Deep in the Mandelbrot set the camera goes on inside the copy that fills the view.
+    if (viewport.shouldEnter(info.copy)) {
+      const level = info.copy.level();
+      if (level !== null) {
+        viewport.enter(level);
+      }
+    }
   }
 
   // The view has come to rest: store it in the URL, then refine the picture.
@@ -182,15 +208,16 @@ async function startApp(): Promise<void> {
       cy: currentC.y,
       palette: paletteIndex,
       relief,
-      pushed: viewport.isUnderway
-        ? {
-            gained: viewport.gained,
-            angle: viewport.angle,
-            iterations: viewport.iterationsBefore,
-          }
-        : null,
+      pushed: viewport.pushed,
       mandelbrot: viewport.fractal === "mandelbrot",
       crossing: viewport.crossing,
+      copies: viewport.copies.isEmpty
+        ? null
+        : {
+            floors: viewport.copies.floors.map(({ level, count }) => ({ ...level, count })),
+            shed: viewport.copies.shed,
+            isOpen: viewport.copies.isOpen,
+          },
     });
     // replaceState: updates the URL without pushing history or scrolling.
     history.replaceState(null, "", `#${state}`);
@@ -208,8 +235,12 @@ async function startApp(): Promise<void> {
       currentC.y = state.c.y;
       viewport.setParameter(state.c.x, state.c.y);
     }
+    const { crossing, copies } = state;
+    const floors = copies === null ? [] : floorsOf(copies.floors);
+    if (floors === null) {
+      return false;
+    }
     viewport.fractal = state.mandelbrot ? "mandelbrot" : "julia";
-    const { crossing } = state;
     viewport.setView(
       state.center,
       state.log2Scale,
@@ -219,12 +250,26 @@ async function startApp(): Promise<void> {
         : crossing.point !== undefined
           ? PlanePoint.fromDigits(crossing.point)
           : new MisiurewiczPoint(crossing.x, crossing.y, crossing.preperiod),
+      copies === null ? undefined : { ...copies, floors },
     );
     relief = state.relief;
     if (state.palette !== null) {
       paletteIndex = state.palette;
     }
     return true;
+  }
+
+  // The small copies a link names, as levels. Null when one of them is not there.
+  function floorsOf(named: Copies["floors"]): Floor[] | null {
+    const floors: Floor[] = [];
+    for (const { point, period, count } of named) {
+      const level = levelAt(point, period);
+      if (level === null) {
+        return null;
+      }
+      floors.push({ level, count });
+    }
+    return floors;
   }
 
   async function copyLink(): Promise<void> {
@@ -359,8 +404,26 @@ async function startApp(): Promise<void> {
     void search(scouts.nearestCopy(request), (find) => viewport.visit(find));
   }
 
+  // To a small copy of the Mandelbrot set that fills the view at that depth, in others
+  // like it.
+  async function goToCopy(depth: bigint): Promise<void> {
+    await search(scouts.links(), (links) => {
+      const chain = chainTo(levelsOf(links), depth);
+      if (chain !== null) {
+        viewport.arriveInside(chain.floors, chain.log2Height);
+      } else if (!viewport.goToDepth(depth, aspectRatio())) {
+        toast.show(nothingHere);
+      }
+    });
+  }
+
   function goToDepth(depth: bigint): void {
     stopIntro?.();
+    if (viewport.fractal === "mandelbrot" && !viewport.isPlaneDepth(depth)) {
+      viewport.stopDive();
+      void goToCopy(depth);
+      return;
+    }
     if (viewport.isPlaneDepth(depth)) {
       const request = viewport.descentRequest(depth, aspectRatio());
       requestRender();

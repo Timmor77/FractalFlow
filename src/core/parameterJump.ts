@@ -7,24 +7,23 @@
 import type { CriticalOrbit } from "./criticalOrbit";
 import { follow } from "./blob";
 import type { JumpPlan } from "./jump";
-import { COLOR_FADE, COLOR_SIZE, JUMP_DEGREE, MAX_SHIFT } from "./jump";
+import { JUMP_DEGREE, MAX_SHIFT } from "./jump";
 
 // Where the polynomial is handed over to float32: at the last step where rounding it
 // moves no pixel by more than this many pixels. Past a fold, or far from 0, the
 // image may have become too small or too uneven for that.
-const MAX_ROUNDING = 0.004;
+export const MAX_ROUNDING = 0.004;
 
 export type ParameterRequest = {
-  // log2 of the radius R of the disc around c0 that holds every pixel, the same
-  // in pixels, and the radius of the view over that of the disc.
+  // log2 of the radius R of the disc around c0 that holds every pixel, and the same
+  // in pixels.
   log2Radius: number;
   radiusPixels: number;
-  viewShare?: number;
 };
 
 export function planParameterJump(
   orbit: CriticalOrbit,
-  { log2Radius, radiusPixels, viewShare = 1 }: ParameterRequest,
+  { log2Radius, radiusPixels }: ParameterRequest,
 ): JumpPlan {
   const image = follow(
     orbit,
@@ -32,8 +31,6 @@ export function planParameterJump(
     {
       tolerance: MAX_SHIFT / radiusPixels,
       enough: MAX_ROUNDING / radiusPixels,
-      smallBelow: Math.log2(COLOR_SIZE / viewShare),
-      smallFade: COLOR_FADE,
     },
   );
   const unit = 2 ** image.exponent;
@@ -46,6 +43,5 @@ export function planParameterJump(
     oneToOne: !image.folded,
     error: image.error * unit,
     size: image.size * unit,
-    colorOrigin: image.smallIterations,
   };
 }

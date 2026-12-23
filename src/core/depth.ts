@@ -23,6 +23,10 @@ export function deeper(depth: Depth, decades: number): Depth {
   return depthFrom(depth.whole, depth.part + decades);
 }
 
+export function sumOfDepths(a: Depth, b: Depth, sign: 1n | -1n = 1n): Depth {
+  return depthFrom(a.whole + sign * b.whole, a.part + Number(sign) * b.part);
+}
+
 // Depth of a view height given by its base-2 logarithm.
 export function depthOfLog2(log2Scale: number): number {
   return -log2Scale * LOG10_2;

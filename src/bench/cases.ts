@@ -1,8 +1,8 @@
 // The views the validation compares with arbitrary precision.
 //
 // Two sets: the six cases archived with the technical report, rendered by mpmath
-// (paper/data/validation), and twenty-one deeper ones, down to 1e-10000, ten of them
-// of the Mandelbrot set, iterated directly in exact integers (validation/,
+// (paper/data/validation), and twenty-four deeper ones, down to 1e-10000, thirteen of
+// them of the Mandelbrot set, iterated directly in exact integers (validation/,
 // scripts/deep_reference.py).
 //
 // The deepest ones are drawn twice: from their own coordinates, and by a camera
@@ -10,14 +10,20 @@
 // sees them. Same reference both times: that is the direct evidence that a push
 // leaves the picture alone, rotation and iteration count included. The views of the
 // Mandelbrot set around a Misiurewicz point are drawn as such, and once more as the
-// Julia set the camera would cross over to. Shared by
-// the /?validate page and by scripts/gpu/, which read the files differently.
+// Julia set the camera would cross over to. Those of a small copy, once more from inside
+// the copy; and two of them, copies inside copies, from nothing but the list of the copies
+// they are in, while the reference has all the digits of the point with that address.
+// Shared by the /?validate page and by scripts/gpu/, which read the files differently.
 
 import type { BigComplex } from "../core/fixedPoint";
-import { fixedFromDecimal, fixedFromNumber } from "../core/fixedPoint";
+import { complexFromNumbers, fixedFromDecimal, fixedFromNumber } from "../core/fixedPoint";
 import { Descent } from "../core/descent";
 import { float64Parameter, MisiurewiczPoint } from "../core/parameter";
 import { crossingHeight } from "../core/viewport";
+import { log2Abs } from "../core/criticalOrbit";
+import type { Level } from "../core/level";
+import { enter, levelAt } from "../core/level";
+import { JumpPlanner } from "../core/planner";
 import type { ViewState } from "../core/types";
 
 export type ValidationCase = {
@@ -52,6 +58,8 @@ type DeepCase = {
   // Views of the Mandelbrot set, around the Misiurewicz point of that preperiod.
   set?: "mandelbrot";
   preperiod?: number;
+  // Copies inside copies: their address, a nucleus and its period from the outside in.
+  levels?: { re: string; im: string; period: number }[];
   width: number;
   height: number;
 };
@@ -148,13 +156,20 @@ async function loadDeepCases(read: FileReader): Promise<ValidationCase[]> {
               }
             : view,
         preperiod: entry.preperiod ?? 0,
+        address: entry.levels ?? null,
         reference: await readCounts(read, `validation/references/${id}.f32`, width * height),
       };
     }),
   );
   const all = cases.flatMap((entry) => {
     const crossed = entry.preperiod > 0 ? crossOver(entry) : null;
-    return crossed === null ? [entry] : [entry, crossed];
+    const inside =
+      entry.address !== null
+        ? atAddress(entry, entry.address)
+        : entry.view.parameterPlane
+          ? enterCopy(entry)
+          : null;
+    return [entry, crossed, inside].filter((version) => version !== null);
   });
   return all.flatMap((entry) => {
     const direct = -entry.log10Height <= DIRECT_UNTIL ? [entry] : [];
@@ -187,6 +202,72 @@ function crossOver(entry: ValidationCase & { preperiod: number }): ValidationCas
       exactC: point,
     },
   };
+}
+
+// The same place from inside levels: `log2` and `angle` are what they add up to.
+function insideOf(
+  entry: ValidationCase,
+  levels: Level[],
+  center: BigComplex,
+  log2: number,
+  angle: number,
+): ValidationCase {
+  const { view } = entry;
+  const worth = levels.reduce((product, { period }) => product * period, 1);
+  return {
+    ...entry,
+    id: `${entry.id}‡`,
+    view: {
+      ...view,
+      center,
+      log2Scale: view.log2Scale + log2,
+      angle,
+      levels,
+      maxIterations: (view.maxIterations ?? Infinity) + 1 - worth,
+    },
+  };
+}
+
+const angleOf = ({ scale }: Level): number => Math.atan2(scale.y, scale.x);
+
+// A small copy seen from inside, as the camera would once it has entered it. Null when the
+// view is not about one, or when the copy is too large for that.
+function enterCopy(entry: ValidationCase): ValidationCase | null {
+  const { view, width, height } = entry;
+  const level = new JumpPlanner().plan(view, { width, height }).copy?.level() ?? null;
+  return level === null
+    ? null
+    : insideOf(
+        entry,
+        [level],
+        enter(level, view.center, view.log2Scale),
+        log2Abs(level.scale),
+        angleOf(level),
+      );
+}
+
+// The same from the address of the place alone.
+function atAddress(
+  entry: ValidationCase,
+  address: NonNullable<DeepCase["levels"]>,
+): ValidationCase | null {
+  const levels: Level[] = [];
+  for (const { re, im, period } of address) {
+    const bits = Math.ceil(re.length * Math.log2(10)) + 32;
+    const point = { x: fixedFromDecimal(re, bits), y: fixedFromDecimal(im, bits), bits };
+    const level = levelAt(point, period);
+    if (level === null) {
+      throw new Error(`${entry.id}: no copy of period ${period} there`);
+    }
+    levels.push(level);
+  }
+  return insideOf(
+    entry,
+    levels,
+    complexFromNumbers(0, 0),
+    levels.reduce((sum, { scale }) => sum + log2Abs(scale), 0),
+    levels.reduce((sum, level) => sum + angleOf(level), 0),
+  );
 }
 
 // The same case, seen by a camera pushed forward along the orbit. Null for a view

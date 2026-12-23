@@ -332,7 +332,7 @@ describe("the camera in the Mandelbrot set", () => {
     // Copied as a link and opened, it is the same view.
     const copy = new Viewport();
     copy.fractal = "mandelbrot";
-    const pushed = { gained: vp.gained, angle: vp.angle, iterations: vp.iterationsBefore };
+    const pushed = vp.pushed!;
     copy.setView(vp.center, vp.log2Scale, pushed, PlanePoint.fromDigits(crossing.point!));
     expect(depthToNumber(copy.depth)).toBeCloseTo(depthToNumber(vp.depth), 6);
     expect(count(viewOf(copy), 100, 50)).toBeCloseTo(count(viewOf(vp), 100, 50), 3);

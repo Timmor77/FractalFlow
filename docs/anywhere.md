@@ -64,7 +64,12 @@ In the tests every rung of a ladder is compared with exact integers.
 **Going fast on the CPU.** The orbit of $c_0$ is never needed much past $p$: when the
 whole blob is close to 0 it starts again from the beginning (*rebasing*, Zhuoran, 2021).
 And the stretches where the map is linear, nearly all of it, are crossed by bisection
-through stored derivatives, or in one leap from one passage near 0 to the next. Planning a
+through stored derivatives, or in one leap from one passage near 0 to the next. The rest is
+shared: as long as they follow the orbit of $c_0$ all rungs are one and the same power
+series in $s$, cut at different places. So one walk along the orbit makes them all, each
+going on from where the one above stopped, with a disc 16 times smaller; by Schwarz's lemma
+what was cut off shrinks 256 times. The 2,489 rungs of a view at 1e-3000 take 40 ms that way
+and took 270 one by one. Planning a
 frame at 1e-117, which skips 14,312 iterations, takes 0.7 ms. When the zoom goes on, two or
 three rungs are new and the others are kept.
 
@@ -132,24 +137,24 @@ nothing: digits, orbit, ladder, frame.
 
 | Scene | Magnification | FractalFlow | FractalShark 0.545 | Fractadyne 0.3 β22 | Fractal Zoomer 1.0.9 |
 |---|---|---|---|---|---|
-| Copy, period 128 | 1.3e13 | **0.025 s** | 0.17 | 0.7 | 1.25 |
-| Copy, period 448 | 5.2e33 | **0.015 s** | 0.10 | 0.6 | 1.29 |
-| Copy, period 2,066 | 3.4e96 | **0.029 s** | 0.11 | 0.6 | 1.35 |
-| Copy, period 4,796 | 2.3e296 | **0.054 s** | 0.11 | 0.6 | 1.44 |
-| Copy, period 14,416 | 3.4e1000 | 0.16 s | **0.14** | 0.7 | 3.44 |
-| Copy, period 41,722 | 1.0e3000 | 0.86 s | **0.49** | 0.7 | 4.22 |
-| Copy, period 137,396 | 3.4e10002 | 12.7 s | 6.49 | **3.4** | 10.2 |
-| Spiral | 1.0e13 | **0.007 s** | 0.09 | 0.4 | 0.86 |
-| Spiral | 1.0e33 | **0.013 s** | 0.12 | 0.5 | 0.95 |
-| Spiral | 1.0e100 | **0.010 s** | 0.09 | 0.4 | 0.88 |
-| Spiral | 1.0e300 | **0.014 s** | 0.10 | 0.4 | 1.01 |
-| Spiral | 1.0e320 | **0.014 s** | 0.10 | 0.4 | 1.60 |
-| Spiral | 1.0e1000 | **0.062 s** | 0.16 | 0.4 | 2.11 |
-| Spiral | 1.0e3000 | **0.67 s** | 0.82 | 0.7 | 3.02 |
-| Copy in a copy, period 953 | 1.3e53 | **0.020 s** | 0.11 | 0.6 | 1.33 |
-| … period 15,248 | 2.1e57 | **0.046 s** | 0.14 | 0.8 | 1.48 |
-| … period 121,984 | 1.7e66 | **0.099 s** | 0.29 | 1.4 | 3.58 |
-| … period 951,094 | 2.1e68 | **0.46 s** | 1.34 | 7.6 | 13.8 |
+| Copy, period 128 | 1.3e13 | **0.029 s** | 0.17 | 0.7 | 1.25 |
+| Copy, period 448 | 5.2e33 | **0.013 s** | 0.10 | 0.6 | 1.29 |
+| Copy, period 2,066 | 3.4e96 | **0.021 s** | 0.11 | 0.6 | 1.35 |
+| Copy, period 4,796 | 2.3e296 | **0.027 s** | 0.11 | 0.6 | 1.44 |
+| Copy, period 14,416 | 3.4e1000 | **0.068 s** | 0.14 | 0.7 | 3.44 |
+| Copy, period 41,722 | 1.0e3000 | 0.56 s | **0.49** | 0.7 | 4.22 |
+| Copy, period 137,396 | 3.4e10002 | 11.5 s | 6.49 | **3.4** | 10.2 |
+| Spiral | 1.0e13 | **0.005 s** | 0.09 | 0.4 | 0.86 |
+| Spiral | 1.0e33 | **0.007 s** | 0.12 | 0.5 | 0.95 |
+| Spiral | 1.0e100 | **0.005 s** | 0.09 | 0.4 | 0.88 |
+| Spiral | 1.0e300 | **0.009 s** | 0.10 | 0.4 | 1.01 |
+| Spiral | 1.0e320 | **0.010 s** | 0.10 | 0.4 | 1.60 |
+| Spiral | 1.0e1000 | **0.045 s** | 0.16 | 0.4 | 2.11 |
+| Spiral | 1.0e3000 | **0.61 s** | 0.82 | 0.7 | 3.02 |
+| Copy in a copy, period 953 | 1.3e53 | **0.013 s** | 0.11 | 0.6 | 1.33 |
+| … period 15,248 | 2.1e57 | **0.044 s** | 0.14 | 0.8 | 1.48 |
+| … period 121,984 | 1.7e66 | **0.079 s** | 0.29 | 1.4 | 3.58 |
+| … period 951,094 | 2.1e68 | **0.41 s** | 1.34 | 7.6 | 13.8 |
 
 **This is not a race on equal terms.** FractalFlow ran on a 2026 laptop (Apple M5 Pro),
 through Dawn, Chrome's WebGPU, under Node; the others on a Ryzen 9 3950X with an RTX 3080,
@@ -183,9 +188,10 @@ reading, and was not searched: take it as "not that we know of".
 
 ## Limits
 
-- Past 1e1000 other programs are faster, and past 1e9000 the zoom next to a copy stops.
-  Elsewhere it goes on without a bottom, as the Julia set that the Mandelbrot set
-  resembles there. That one has no small copies: to visit one, go there before 1e-1050.
+- From the digits of a place, other programs are faster past 1e1000. The zoom itself goes on
+  without a bottom: into a small copy, [and the copies in it](levels.md), or as the Julia set
+  that the Mandelbrot set resembles where there is none. That one has no small copies. Next
+  to a copy, and without ever entering it, it stops at 1e-9000.
 - In float32, the iterations themselves round. In a copy of a copy, where the counts are in
   the tens of thousands and change by dozens from one pixel to the next, 39% of them are more
   than one iteration off, by 4 millionths of the count in the median.

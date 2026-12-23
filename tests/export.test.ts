@@ -68,7 +68,14 @@ function colourAt(x: number, y: number): [number, number, number] {
 function makeFakeRenderer(log: Tile[]): Renderer {
   return {
     name: "fake",
-    render: () => ({ cpuMs: 0, jumped: 0, copyPeriod: 0, flat: false }),
+    render: () => ({
+      cpuMs: 0,
+      jumped: 0,
+      copy: null,
+      flat: false,
+      left: null,
+      hue: { phase: 0, base: 400, shift: 0, position: 0n, inner: 1n, middle: 0 },
+    }),
     idle: () => Promise.resolve(),
     resize: () => undefined,
     renderTile(_view: ViewState, _image: ImageSize, tile: Tile): Promise<Uint8Array> {

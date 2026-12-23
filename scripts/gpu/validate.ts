@@ -9,7 +9,13 @@ import { writeFile } from "node:fs/promises";
 import { WebGPUEngine } from "../../src/backends/webgpu/engine";
 import { loadCases } from "../../src/bench/cases";
 import type { ReportRow } from "../../src/bench/compare";
-import { compareCounts, REPORT_HEADER, reportCsv, reportLine } from "../../src/bench/compare";
+import {
+  compareCounts,
+  iterationsBefore,
+  REPORT_HEADER,
+  reportCsv,
+  reportLine,
+} from "../../src/bench/compare";
 import { formatLog2 } from "../../src/core/magnitude";
 import { openDevice, option, readRepositoryFile } from "./device";
 
@@ -22,7 +28,7 @@ export async function main(gpu: GPU, options: string[]): Promise<number> {
   for (const { id, view, width, height, reference, log10Height } of await loadCases(
     readRepositoryFile,
   )) {
-    const before = Number(view.iterationsBefore ?? 0n);
+    const before = iterationsBefore(view);
     const counts = await engine.renderRaw(view, width, height);
     const comparison = compareCounts(
       counts,
@@ -31,7 +37,8 @@ export async function main(gpu: GPU, options: string[]): Promise<number> {
       before,
       before + (view.maxIterations ?? Infinity),
     );
-    const skipped = before + engine.plan(view, { width, height }).jump.iterations;
+    const { jump, worth } = engine.plan(view, { width, height });
+    const skipped = before + jump.iterations * worth;
     const viewHeight = formatLog2(log10Height * Math.log2(10), 0);
     rows.push({ id, height: viewHeight, skipped, comparison });
     console.log(reportLine(id, viewHeight, skipped, comparison));

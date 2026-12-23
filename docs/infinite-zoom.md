@@ -93,8 +93,8 @@ $$Q \le \sum_j \frac{|A_j|\;|\kappa_j^2 - \kappa^2|}{2\,|Z_j|\;|\kappa|},$$
 which is computed for each $c^*$. The camera only crosses once $|\delta|\,Q < 2^{-26}$. This estimate is itself tested: drawn at $|\delta|\,Q = 1$ the two
 sets disagree on 92% of the pixels, at 1/16 on 19%, at 1/1000 on 3%, which is the usual
 share of chaotic ones. $Q$ is large next to a small copy of the set, which has no
-counterpart in the Julia set: there the camera does not cross, and stays in the Mandelbrot
-set for as long as it can.
+counterpart in the Julia set: there the camera does not cross. It enters the copy instead,
+and goes on in the whole set that it finds there ([the fourth note](levels.md)).
 
 One consequence worth stating. Past the crossing there are no small copies any more. In the
 Mandelbrot set they are there at every depth, but in a view of height $s$ they are, as a
@@ -102,7 +102,7 @@ rule, about $s$ times smaller than the view.
 
 ## Evidence
 
-**Against exact iteration.** Every pixel of 37 views, iterated directly in exact
+**Against exact iteration.** Every pixel of 46 views, iterated directly in exact
 integers by a script that knows nothing of all this
 ([`deep_reference.py`](../scripts/deep_reference.py)), compared with what the GPU draws.
 The starred views are drawn by a pushed camera.
@@ -154,7 +154,8 @@ forum of the field could not be read at the time: take it as "not that we know o
 This is also not a race won against deep-zoom renderers such as FractalShark or
 Fraktaler-3, which reach tens and hundreds of thousands of decades at *arbitrary* points of
 the Mandelbrot set, small copies included. That is a harder problem. [The third
-note](anywhere.md) takes it on, down to about 1e-9000, and compares.
+note](anywhere.md) takes it on, down to about 1e-9000, and compares; [the
+fourth](levels.md) goes further, without their digits.
 
 ## Limits
 

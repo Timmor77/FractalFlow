@@ -24,6 +24,7 @@ import {
   RUNG_STEP,
   RUNG_VEC4S,
 } from "../src/core/ladder";
+import { curveOf, Records } from "../src/core/pace";
 
 const SOURCES = { wgsl, glsl, cuda, python };
 
@@ -36,9 +37,12 @@ describe("shared rendering constants", () => {
   });
 
   it("uses the same log-damped colour density everywhere", () => {
-    // t = 5.545 * log2(1 + smoothIter / 400)
-    expect(SOURCES.wgsl).toContain("5.545 * log2(1.0 + height / 400.0)");
-    expect(SOURCES.glsl).toContain("5.545 * log2(1.0 + height / 400.0)");
+    // t = 5.545 * log2(1 + smoothIter / 400), up to a constant that the phase makes up for.
+    expect(SOURCES.wgsl).toContain("5.545 * log2(u.colorBase + height) + u.colorPhase");
+    expect(SOURCES.glsl).toContain("5.545 * log2(u_colorBase + height) + u_colorPhase");
+    const { origin, base, phase } = curveOf(new Records().pace(0), 1);
+    expect([origin, base]).toEqual([0, 400]);
+    expect(phase).toBeCloseTo(-5.545 * Math.log2(400), 9);
     expect(SOURCES.cuda).toContain("5.545f * log2f(1.0f + si / 400.0f)");
     expect(SOURCES.python).toContain("5.545 * math.log2(1.0 + si / 400.0)");
   });
@@ -92,8 +96,10 @@ describe("shared rendering constants", () => {
     const steps = (source: string): string[] =>
       source.match(/[zv][1-4]? = [^;]*squarePlusC[^;]*;|dot\(z4, z4\) > 4\.0|trapped\(z[1-4]\)/g) ??
       [];
-    expect(steps(SOURCES.wgsl).length).toBe(22);
-    expect(steps(SOURCES.glsl)).toEqual(steps(SOURCES.wgsl));
+    expect(steps(SOURCES.wgsl).length).toBe(23);
+    // (GLSL has no arrays of structures with bindings of their own.)
+    const named = steps(SOURCES.glsl).map((step) => step.replace("u_levelC[k]", "level.c"));
+    expect(named).toEqual(steps(SOURCES.wgsl));
   });
 
   it("reads the ladder the way it is packed", () => {

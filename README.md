@@ -12,7 +12,7 @@ anywhere, into the mini-Mandelbrots too: a view 1e-117 high is planned in under 
 millisecond and drawn in one. Or go straight to a magnification of a **googolplex**,
 10^(10^100).
 
-It rests on three ideas, each with its proof and its measurements:
+It rests on four ideas, each with its proof and its measurements:
 
 - the first iterations of a whole picture are one polynomial, so the GPU does the same work
   at every depth ([Zooming for free](docs/depth-free-zoom.md));
@@ -21,7 +21,9 @@ It rests on three ideas, each with its proof and its measurements:
   ([A zoom without a bottom](docs/infinite-zoom.md));
 - next to a small copy of the Mandelbrot set, each passage of an orbit close to 0 is one
   polynomial, whether it takes ten iterations or ten million
-  ([The Mandelbrot set, anywhere](docs/anywhere.md)).
+  ([The Mandelbrot set, anywhere](docs/anywhere.md));
+- a small copy holds the whole set again, so the camera can enter it, and the copies in it,
+  and never needs more digits ([Copies inside copies](docs/levels.md)).
 
 **[▶ Open the live demo](https://timmor77.github.io/FractalFlow/)**. Pick a set, then
 press **Dive, endlessly** and watch, fly to the **nearest mini-Mandelbrot**, or go
@@ -42,16 +44,17 @@ export, shareable link. For a Julia set, a mini-Mandelbrot map picks the paramet
 - **Any point, small copies included.** The Mandelbrot set can be explored by hand anywhere,
   to 1e-1050 and further. One key flies to the nearest mini-Mandelbrot, whose centre is
   computed to hundreds of digits on the way.
-- **Any depth.** Dive for ever, or type a depth: 1000, a million, 10^100. Steering, going
-  back up, sharing and exporting work the same way everywhere.
+- **Any depth.** Dive for ever, or type a depth: 1000, a million, 10^100. A mini-Mandelbrot
+  is there to fill the view, thousands of copies deep at 10^-1,000,000, and takes about 45 ms
+  in 4K. Steering, going back up, sharing and exporting work the same way everywhere.
 - **Fast from nothing.** On eighteen public benchmark scenes, in 4K and from a cold start, a
-  laptop takes 7 to 160 ms down to 1e1000, a copy in a copy of period 951,094 half a second,
-  and falls behind the native programs past that depth
-  ([measurements and caveats](docs/anywhere.md#time)).
+  laptop takes 5 to 70 ms down to 1e1000 and 0.4 s for a copy in a copy of period 951,094.
+  Two scenes, copies at 1e3000 and 1e10000 given by their digits, are faster in a native
+  program ([measurements and caveats](docs/anywhere.md#time)).
 - **Depth is free.** The GPU time of a frame is the same at 10⁻¹ and at 10⁻¹⁰⁰⁰, about
   1 ms at 1080p on an Apple M5 Pro. At 10⁻²⁰, where version 1 stopped, that is 18 to 28
   times faster ([measurements](#what-depth-costs)).
-- **Checked against the truth.** 37 views, down to 10⁻¹⁰⁰⁰ for the Mandelbrot set and
+- **Checked against the truth.** 46 views, down to 10⁻¹⁰⁰⁰ for the Mandelbrot set and
   10⁻¹⁰⁰⁰⁰ for a Julia set, are compared pixel by pixel with a direct iteration in exact
   integers, thousands of digits long ([Correctness](#correctness)).
 - **A certificate for single pixels.** For 5,099 sampled pixels, exact arithmetic finds a
@@ -280,7 +283,7 @@ tile of a larger picture off-screen. Everything numerical happens before it, in
 
 | Backend | Method | Zoom floor | Role |
 |---------|--------|------------|------|
-| WebGPU  | pushed camera, polynomial jump, ladder, then `f32` | none (1e-9000 right next to a small copy) | Primary browser renderer |
+| WebGPU  | pushed camera, polynomial jump, ladder, then `f32` | none (1e-9000 next to a small copy that is never entered) | Primary browser renderer |
 | WebGL2  | the same | the same | Browsers without WebGPU |
 | CUDA    | perturbation, `f64` deltas, double-double centre | `1e-20`, degrades past `1e-24` | Native renderer, subject of the technical report |
 
@@ -379,11 +382,11 @@ uv run python scripts/benchmark.py --dir paper/data/benchmark
 
 ### The browser against arbitrary precision
 
-37 views: the six of the technical report, and deeper ones down to `1e-10000`, iterated
+46 views: the six of the technical report, and deeper ones down to `1e-10000`, iterated
 directly in exact integers ([`scripts/deep_reference.py`](scripts/deep_reference.py)),
 including points where the method could be expected to break (critical points, a basin
 boundary, `c` next to the cardioid). The deepest are drawn twice, from their own
-coordinates and by a pushed camera (\*). What is compared is the escape time of every pixel, not its colour. A sample:
+coordinates and by a pushed camera (\*); small copies are also drawn from inside (‡). What is compared is the escape time of every pixel, not its colour. A sample:
 
 | Case | View height | Iterations skipped | Interior flips | More than 1 iteration off | Median error |
 |---|---|---|---|---|---|
@@ -465,10 +468,10 @@ rebased delta below ~`1e-13`; the `1e-16` case above scores 3 509 wrong pixels o
 
 ### Unit tests and CI
 
-What does not need a GPU is covered by a [vitest suite](tests/README.md) of 281 tests:
+What does not need a GPU is covered by a [vitest suite](tests/README.md) of 301 tests:
 the jump against direct iteration in exact integers, through a transcription of the
 shader (down to `1e-420`); its error bound; every rung of a ladder and the small copies,
-nested ones included; the pushed camera and the Mandelbrot crossing against exact
+nested ones included; the camera inside copies, and its way in and out; the pushed camera and the Mandelbrot crossing against exact
 coordinates; the interior trap; the camera's zoom-at-cursor
 invariant at `1e-900`, an endless dive and the way back up; the PNG encoder against a decoder written
 independently from the specification; the tile layout, the render loop on a fake clock,
@@ -476,7 +479,7 @@ shared links, and a guard that the constants written by hand in WGSL, GLSL, CUDA
 Python still agree. The panel and the pointer controls are not covered.
 
 CI runs the linters, the type-checker, the tests and the production build; compiles both
-shaders in headless Chrome and validates them on the 37 views with a software
+shaders in headless Chrome and validates them on the 46 views with a software
 renderer; and re-derives references from source to compare them with the archived ones.
 The CUDA kernel cannot run there.
 
@@ -506,8 +509,9 @@ from small copy to small copy. The **10^−** field takes any depth: `1000`, `1e
 up to a thousand digits.
 
 By hand, the Mandelbrot set can be explored anywhere. At `1e-1050` the camera crosses over
-to the Julia set it resembles there, which goes on for ever but has no small copies; next to
-one it does not cross, and the zoom goes on to `1e-9000`.
+to the Julia set it resembles there, which goes on for ever but has no small copies. When a
+small copy fills the view it enters the copy instead, and finds the whole set there again:
+the dive goes on that way, from copy to copy, one inside the other.
 
 Two more pages, for measurements: `/?bench` (the cost of depth, against version 1) and
 `/?validate` (both backends against the references; dev server only, since the
@@ -610,8 +614,9 @@ The reproducible technical report
 across WebGPU and CUDA*](paper/main.pdf) documents the version 1 engine and the CUDA
 renderer: numerical method, validation protocol and benchmark limitations. Version 2 is
 described in [Zooming for free](docs/depth-free-zoom.md),
-[A zoom without a bottom](docs/infinite-zoom.md) and
-[The Mandelbrot set, anywhere](docs/anywhere.md). Citation
+[A zoom without a bottom](docs/infinite-zoom.md),
+[The Mandelbrot set, anywhere](docs/anywhere.md) and
+[Copies inside copies](docs/levels.md). Citation
 metadata is in [`CITATION.cff`](CITATION.cff), which GitHub shows as
 "Cite this repository".
 

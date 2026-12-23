@@ -60,6 +60,9 @@ function getUniform(
   return location;
 }
 
+// Rungs in a column of the ladder texture, as in the shader.
+const LADDER_ROWS = 2048;
+
 const UNIFORMS = [
   "resolution",
   "origin",
@@ -81,6 +84,12 @@ const UNIFORMS = [
   "samples",
   "colorShift",
   "colorPhase",
+  "colorBase",
+  "levelCount",
+  "levelUnit",
+  "levelPeriod",
+  "levelC",
+  "levelRungs",
   "relief",
   "trap",
   "jump",
@@ -165,10 +174,22 @@ export class WebGLRenderer implements Renderer {
 
   private uploadLadder(data: Float32Array): void {
     const gl = this.gl;
-    const rows = data.length / (RUNG_VEC4S * 4);
+    const rung = RUNG_VEC4S * 4;
+    const rows = data.length / rung;
+    const columns = Math.ceil(rows / LADDER_ROWS);
+    let texels = data;
+    if (columns > 1) {
+      texels = new Float32Array(columns * LADDER_ROWS * rung);
+      for (let row = 0; row < rows; row++) {
+        const at = (row % LADDER_ROWS) * columns + Math.floor(row / LADDER_ROWS);
+        texels.set(data.subarray(row * rung, (row + 1) * rung), at * rung);
+      }
+    }
+    const width = columns * RUNG_VEC4S;
+    const height = texels.length / (4 * width);
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, this.ladderTexture);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, RUNG_VEC4S, rows, 0, gl.RGBA, gl.FLOAT, data);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, width, height, 0, gl.RGBA, gl.FLOAT, texels);
     gl.activeTexture(gl.TEXTURE0);
   }
 
@@ -272,11 +293,11 @@ export class WebGLRenderer implements Renderer {
     const { ladder } = plan;
     gl.uniform1i(u.ladder, 2);
     gl.uniform1i(u.rungs, ladder?.count ?? 0);
+    if (plan.rungs !== null && plan.rungs !== this.lastLadder) {
+      this.uploadLadder(plan.rungs);
+      this.lastLadder = plan.rungs;
+    }
     if (ladder !== null) {
-      if (ladder.data !== this.lastLadder) {
-        this.uploadLadder(ladder.data);
-        this.lastLadder = ladder.data;
-      }
       const { kappa, core, scale } = ladder;
       gl.uniform1f(u.rungScale, scale);
       gl.uniform3f(u.kappa, kappa.x, kappa.y, kappa.e);
@@ -293,6 +314,27 @@ export class WebGLRenderer implements Renderer {
     gl.uniform1i(u.samples, view.sampleGrid ?? 1);
     gl.uniform1f(u.colorShift, plan.colorShift);
     gl.uniform1f(u.colorPhase, plan.colorPhase);
+    gl.uniform1f(u.colorBase, plan.colorBase);
+    gl.uniform1i(u.levelCount, plan.levels.length);
+    if (plan.levels.length > 0) {
+      const { levels } = plan;
+      gl.uniform3fv(
+        u.levelUnit,
+        levels.flatMap(({ unit }) => [unit.x, unit.y, unit.e]),
+      );
+      gl.uniform1iv(
+        u.levelPeriod,
+        levels.map(({ period }) => period),
+      );
+      gl.uniform2fv(
+        u.levelC,
+        levels.flatMap(({ c }) => [c.x, c.y]),
+      );
+      gl.uniform2iv(
+        u.levelRungs,
+        levels.flatMap(({ first, count }) => [first, count]),
+      );
+    }
     gl.uniform1f(u.relief, view.relief ?? 0);
     gl.uniform3f(u.trap, trap?.x ?? 0, trap?.y ?? 0, trap === null ? 0 : trap.radius ** 2);
     gl.uniform2fv(u.jump, new Float32Array(plan.jump.coefficients));

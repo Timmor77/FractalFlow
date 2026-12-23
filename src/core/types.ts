@@ -3,6 +3,8 @@
 // other backend nor on camera internals.
 
 import type { BigComplex } from "./fixedPoint";
+import type { Level } from "./level";
+import type { Hue } from "./pace";
 import type { Parameter } from "./parameter";
 
 // Snapshot of the camera + parameters for ONE frame.
@@ -25,6 +27,10 @@ export type ViewState = {
   angle?: number;
   iterationsBefore?: bigint;
 
+  // How far the palette has turned on the way of a camera that has moved from its
+  // original coordinates, in turns (core/pace.ts). Default: 0.
+  phase?: number;
+
   // c parameter of the Julia set (constant across the whole image). `exactC`
   // gives it to more digits when it is not a pair of float64s.
   cx: number;
@@ -34,6 +40,11 @@ export type ViewState = {
   // True for a view of the Mandelbrot set: the centre is then a value of c, and
   // each pixel iterates with its own. cx and cy are not used.
   parameterPlane?: boolean;
+
+  // The small copies of the Mandelbrot set the camera is in, from the outside in: the
+  // last dozen or so, for the picture needs no more. The centre is then in the coordinates of
+  // the last one (core/level.ts), and `iterationsBefore` in its iterations.
+  levels?: readonly Level[];
 
   // Cap on the total iteration count, counted from the pixel's own starting
   // point. Only the validation sets it, to match its references.
@@ -66,6 +77,19 @@ export type Tile = {
   height: number;
 };
 
+// A small copy of the Mandelbrot set that a view is about.
+export type CopyInView = {
+  period: number;
+  // In the unit of the copy: the height of the view (log2), and how far its centre is from
+  // that of the copy.
+  log2Height: number;
+  distance: number;
+  // Whether some of the copy itself is in the view, and not only what surrounds it.
+  inside: boolean;
+  // The copy as a plane of its own; null when it is too large for that.
+  level(): Level | null;
+};
+
 // What a render returns, for the stats overlay.
 export type RenderInfo = {
   // CPU time spent planning and submitting the frame, in milliseconds. The GPU
@@ -75,11 +99,18 @@ export type RenderInfo = {
   // Iterations the polynomial jump replaced.
   jumped: number;
 
-  // Period of the small copy of the Mandelbrot set the view is about, 0 if none.
-  copyPeriod: number;
+  // The small copy of the Mandelbrot set the view is about, if any.
+  copy: CopyInView | null;
 
   // True when the whole view escapes as one: a smooth colour, here and further down.
   flat: boolean;
+
+  // Set when the whole view leaves the small copy the camera is in as a dot: it is about
+  // what surrounds the copy. log2 of the size of that dot.
+  left: number | null;
+
+  // How it is coloured, for a camera that changes planes.
+  hue: Hue;
 };
 
 // Interface common to all render backends.

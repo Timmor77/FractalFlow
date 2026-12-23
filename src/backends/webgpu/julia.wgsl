@@ -47,7 +47,21 @@ struct Uniforms {
   rungScale : f32,    // q of the rungs over q of the view
   parameterPlane : u32,
   relief : f32,       // strength of the light, 0 for flat colours
+  colorBase : f32,    // see FramePlan in core/planner.ts
+  levelCount : u32,   // small copies the camera is in
   jump : array<vec4f, 9>, // Z_n, then the coefficients of q, q², …: two per vec4
+  levels : array<Level, 3>, // from the inside out
+};
+
+// The way out of a small copy (core/level.ts): u = w · unit, w being a point of the plane
+// outside, where c is about constant next to the copy.
+struct Level {
+  unit : vec2f,
+  unitExponent : i32,
+  period : u32,
+  c : vec2f,
+  first : u32,        // of its rungs
+  count : u32,
 };
 
 @group(0) @binding(0) var<uniform> u : Uniforms;
@@ -69,7 +83,8 @@ fn vs(@builtin(vertex_index) vi : u32) -> @builtin(position) vec4f {
 }
 
 // Outcome of one pixel: did the orbit escape, after how many iterations past the
-// jump, and where it was then.
+// jump, and where it was then. The iterations are counted in the plane the camera is in,
+// and those outside of it for the fraction they are worth.
 struct Escape {
   escaped : bool,
   iterations : f32,
@@ -268,6 +283,75 @@ fn iterateLadder(q : vec2f, c : vec2f, start : vec2f) -> Escape {
   return Escape(false, 0.0, vec2f(0.0), 0.0, c);
 }
 
+// Out of the small copies the camera is in, one after the other, until the pixel escapes
+// for good. `share` is what an iteration of the last plane is worth, `count` the number of
+// them all, from the jump on.
+struct Outside { pixel : Escape, share : f32, count : u32 };
+
+fn leave(inside : Escape) -> Outside {
+  var pixel = inside;
+  var share = 1.0;
+  var count = u32(inside.iterations);
+  for (var k = 0u; k < u.levelCount; k++) {
+    let level = u.levels[k];
+    let reach = FIRST_RUNG - RUNG_STEP * i32(level.count);
+    // The pixel is at u in the copy, at w = u / unit in the plane outside.
+    var near = normalized(pixel.z, 0);
+    var turns = 0u;
+    var iter = 0u;
+    var work = 0u;
+    var z = vec2f(0.0);
+    loop {
+      if (work >= u.budget) { return Outside(Escape(false, 0.0, z, 0.0, pixel.c), share, 0u); }
+      // s = w², |s| < 2^top.
+      let square = cmul(near.w, near.w);
+      let w = cmul(near.w, vec2f(level.unit.x, -level.unit.y)) / dot(level.unit, level.unit);
+      let es = 2 * (near.e - level.unitExponent);
+      let s = cmul(w, w);
+      let top = ((exponentOf(max(dot(s, s), 1.2e-38)) + 2) >> 1u) + es;
+      if (top <= reach) {
+        // Still where the return is u² + C.
+        near = normalized(square + pixel.c * pow2(-2 * near.e), 2 * near.e);
+        turns += 1u;
+        work += 1u;
+        continue;
+      }
+      let j = clamp((FIRST_RUNG - top) >> 2u, 0, i32(level.count) - 1);
+      let row = (level.first + u32(j)) * RUNG_VEC4S;
+      let header = ladder[row];
+      let end = rungPart(row + 1u, 15, s * pow2(es - FIRST_RUNG + RUNG_STEP * j));
+      z = end * pow2(i32(header.z));
+      iter += u32(header.x) * u32(ITERATION_SPLIT) + u32(header.y);
+      work += RUNG_WORK;
+      var mag2 = dot(z, z);
+      if (mag2 < NEAR2) {
+        // Back close to 0 already, maybe too close for a float32: another rung, or the
+        // copy itself.
+        let back = normalized(end, i32(header.z));
+        near = normalized(cmul(back.w, level.unit), back.e + level.unitExponent);
+        continue;
+      }
+      loop {
+        if (mag2 > 4.0 || mag2 < NEAR2 || work >= u.budget) { break; }
+        z = squarePlusC(z, level.c);
+        mag2 = dot(z, z);
+        iter += 1u;
+        work += 1u;
+      }
+      if (mag2 > 4.0) { break; }
+      near = normalized(cmul(z, level.unit), level.unitExponent);
+    }
+    count = (count + turns) * level.period + iter;
+    pixel.iterations += share * f32(turns);
+    share /= f32(level.period);
+    pixel.iterations += share * f32(iter);
+    pixel.z = z;
+    pixel.mag2 = dot(z, z);
+    pixel.c = level.c;
+  }
+  return Outside(pixel, share, count);
+}
+
 fn iterate(fragCoord : vec2f) -> Escape {
   let q = discPosition(fragCoord);
   let c = u.c + q * u.parameterRadius;
@@ -337,15 +421,22 @@ fn iterate(fragCoord : vec2f) -> Escape {
 // the lines out of sight. (Only when |c| <= 2: otherwise z may come back.) The
 // raw output keeps the definition everyone shares.
 fn height(fragCoord : vec2f) -> f32 {
-  let pixel = iterate(fragCoord);
+  var pixel = iterate(fragCoord);
+  var share = 1.0;
+  if (pixel.escaped && u.levelCount > 0u) {
+    let outside = leave(pixel);
+    pixel = outside.pixel;
+    share = outside.share;
+  }
   if (!pixel.escaped) {
     return -1.0;
   }
+  var smoothed = smoothCount(0.0, pixel.mag2);
   if (u.unrolled == 1u) {
     let far = squarePlusC(squarePlusC(squarePlusC(pixel.z, pixel.c), pixel.c), pixel.c);
-    return max(0.0, smoothCount(pixel.iterations + 3.0, dot(far, far)) + u.colorShift);
+    smoothed = smoothCount(3.0, dot(far, far));
   }
-  return max(0.0, smoothCount(pixel.iterations, pixel.mag2) + u.colorShift);
+  return max(0.0, pixel.iterations + share * smoothed + u.colorShift);
 }
 
 // Colour of a sample, in linear light.
@@ -355,7 +446,7 @@ fn height(fragCoord : vec2f) -> f32 {
 // old 0.02 (5.545 = 0.02 * 400 / ln 2), so shallow views are unchanged.
 fn paint(height : f32) -> vec3f {
   // The "repeat" sampler makes the palette cycle.
-  let t = 5.545 * log2(1.0 + height / 400.0) + u.colorPhase;
+  let t = 5.545 * log2(u.colorBase + height) + u.colorPhase;
   let rgb = textureSampleLevel(paletteLut, paletteSampler, vec2f(t, 0.5), 0.0).rgb;
   return select(rgb / 12.92, pow((rgb + 0.055) / 1.055, vec3f(2.4)), rgb > vec3f(0.04045));
 }
@@ -405,7 +496,13 @@ fn fs(@builtin(position) fragCoord : vec4f) -> @location(0) vec4f {
 // (the same sentinel as the CUDA --raw dump and the Python reference).
 @fragment
 fn fsRaw(@builtin(position) fragCoord : vec4f) -> @location(0) vec4f {
-  let pixel = iterate(fragCoord.xy);
-  let count = vec4f(pixel.iterations, smoothCount(0.0, pixel.mag2), 0.0, 1.0);
+  var pixel = iterate(fragCoord.xy);
+  var iterations = pixel.iterations;
+  if (pixel.escaped && u.levelCount > 0u) {
+    let outside = leave(pixel);
+    pixel = outside.pixel;
+    iterations = f32(outside.count);
+  }
+  let count = vec4f(iterations, smoothCount(0.0, pixel.mag2), 0.0, 1.0);
   return select(vec4f(-1.0, 0.0, 0.0, 1.0), count, pixel.escaped);
 }

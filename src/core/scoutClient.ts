@@ -2,6 +2,7 @@
 // last question matters: a new one ends the work on those before.
 
 import type { BigComplex } from "./fixedPoint";
+import type { Nucleus } from "./nucleus";
 import type { Find, ScoutRequest } from "./scout";
 import type { ScoutAnswer, ScoutJob } from "./scout.worker";
 
@@ -20,6 +21,11 @@ export class ScoutClient {
 
   public descend(request: ScoutRequest & { target: number }): Promise<BigComplex | null> {
     return this.ask({ kind: "descend", request }) as Promise<BigComplex | null>;
+  }
+
+  // Copies to build a chain from (core/chain.ts).
+  public links(): Promise<Nucleus[] | null> {
+    return this.ask({ kind: "links" }) as Promise<Nucleus[] | null>;
   }
 
   // Drops the question being worked on, if any: it is answered with null.

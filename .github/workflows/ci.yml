@@ -24,7 +24,7 @@ jobs:
   shaders:
     # Compiles the WGSL and GLSL shaders with Chrome's own compilers, runs them on
     # the CPU (SwiftShader: the runner has no GPU) and compares every pixel of the
-    # 37 validation views, down to 1e-10000, with arbitrary precision.
+    # 46 validation views, down to 1e-10000, with arbitrary precision.
     # Without this a typo in a shader would pass every other check.
     runs-on: ubuntu-latest
     steps:

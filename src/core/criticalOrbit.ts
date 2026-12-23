@@ -14,6 +14,7 @@
 import type { BigComplex, Scaled } from "./fixedPoint";
 import { fixedToNumber, withBits } from "./fixedPoint";
 import { ReferenceOrbit } from "./orbit";
+import { log2Record } from "./pace";
 import type { Parameter } from "./parameter";
 
 // A complex number with an exponent of its own: (x + iy) · 2^e, |x + iy| near 1.
@@ -52,6 +53,13 @@ export function pointParameter(point: BigComplex): Parameter {
   };
 }
 
+// Whether some point of an image of radius `size`, `furthest` from 0 at most, may have
+// escaped to where its orbit is no longer worth following in one piece. Past 2 it is
+// until the image is large enough for a float32 to tell its points apart.
+export function mayLeave(furthest: number, size: number, bound: number): boolean {
+  return furthest > 2 && (furthest > bound || size > 0.25);
+}
+
 // log2(2^a + 2^b)
 function log2Sum(a: number, b: number): number {
   const top = Math.max(a, b);
@@ -65,7 +73,13 @@ export class CriticalOrbit {
   // log2 of the radius of the smallest view it is precise enough for.
   public readonly deepest: number;
 
-  // Set when Z_n has left the disc of radius 2: the orbit is not followed further,
+  // Radius of the disc it is followed in. An orbit that leaves the disc of radius 2 does
+  // not come back, but inside a small copy it goes on outside, from the exact place where
+  // it left. Next to the tip of the set, c = -2, that is so close to 2 that it takes a few
+  // iterations more to tell: see mayLeave.
+  public readonly bound: number;
+
+  // Set when Z_n has left that disc: the orbit is not followed further,
   // and `length` counts the points up to the last one inside.
   public escaped = false;
 
@@ -102,9 +116,10 @@ export class CriticalOrbit {
   private sumA = -Infinity;
   private sumD = -Infinity;
 
-  constructor(start: BigComplex, deepest: number) {
+  constructor(start: BigComplex, deepest: number, bound = 2) {
     this.start = start;
     this.deepest = deepest;
+    this.bound = bound;
     this.orbit = new ReferenceOrbit(start, pointParameter(start));
     this.save();
   }
@@ -140,6 +155,10 @@ export class CriticalOrbit {
     );
   }
 
+  // How large the image of a disc of values of δ is next to its distance to 0, wherever
+  // that is larger than ever before: see core/pace.ts.
+  public readonly records: { n: number; value: number }[] = [];
+
   // Appends one point. False once the orbit has escaped.
   public advance(): boolean {
     if (this.escaped || this.attracted) {
@@ -160,6 +179,10 @@ export class CriticalOrbit {
     const log2D = Math.log2(Math.hypot(this.dx, this.dy)) + this.de;
     this.worstA = Math.max(this.worstA, log2A - log2Z);
     this.worstD = Math.max(this.worstD, log2D - log2Z);
+    const record = log2Record(log2D, log2A, log2Z - 1);
+    if (record > (this.records.at(-1)?.value ?? -Infinity)) {
+      this.records.push({ n, value: record });
+    }
     this.sumA = log2Sum(this.sumA, log2A - log2Z);
     this.sumD = log2Sum(this.sumD, 2 * log2D - log2A - log2Z);
 
@@ -186,7 +209,7 @@ export class CriticalOrbit {
     // A_{n+1} = 2 Z_n A_n is the multiplier of the return from 0 to 0 in n + 1 steps.
     this.attracted = Math.hypot(this.ax, this.ay) * 2 ** this.ae < ATTRACTING;
     this.orbit.advance(Math.min(0, size + this.deepest));
-    if (Math.hypot(this.orbit.x[n + 1], this.orbit.y[n + 1]) > 2) {
+    if (Math.hypot(this.orbit.x[n + 1], this.orbit.y[n + 1]) > this.bound) {
       this.escaped = true;
       return false;
     }

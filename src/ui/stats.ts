@@ -15,11 +15,14 @@ export type StatsData = {
   fps: number;
 
   // Iterations no pixel had to run: those the camera has been through, and those
-  // the polynomial jump replaced.
+  // the polynomial jump replaced; each of them is worth 10^worth.
   skipped: bigint;
+  worth: Depth;
 
-  // Period of the small copy of the Mandelbrot set in view, 0 if there is none.
+  // Period of the small copy of the Mandelbrot set in view, 0 if there is none, and how
+  // many copies the camera is already in, one inside the other.
   copyPeriod: number;
+  copies: bigint;
 
   // Camera centre (float64 approximation, for display), or null once the camera
   // has left the original coordinates: there are too many digits to it.
@@ -45,8 +48,16 @@ export class StatsOverlay {
 
   public update(data: StatsData): void {
     const fpsLine = data.fps > 0 ? `<div>fps: ${data.fps.toFixed(0)}</div>` : "";
+    const inside = data.copies > 0n;
     const jumpLine =
-      data.skipped > 0n ? `<div>iterations skipped: ${shortInteger(data.skipped)}</div>` : "";
+      data.skipped > 0n
+        ? `<div>iterations skipped: ${
+            inside
+              ? formatPowerOfTen(deeper(data.worth, Math.log10(Number(data.skipped))), 1, 1)
+              : shortInteger(data.skipped)
+          }</div>`
+        : "";
+    const nestLine = inside ? `<div>copies in copies: ${shortInteger(data.copies)}</div>` : "";
     const copyLine =
       data.copyPeriod > 0
         ? `<div>mini-Mandelbrot: period ${shortInteger(BigInt(data.copyPeriod))}</div>`
@@ -64,6 +75,7 @@ export class StatsOverlay {
       ${fpsLine}
       <div>frame setup: ${data.cpuMs.toFixed(2)} ms (CPU)</div>
       ${jumpLine}
+      ${nestLine}
       ${copyLine}
       ${placeLines}
       <div>view height: ${formatPowerOfTen(data.depth, -1)}</div>

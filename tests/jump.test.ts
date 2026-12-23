@@ -216,7 +216,8 @@ describe("cost and continuity", () => {
     const planner = new JumpPlanner();
     let previous = Number.NaN;
     for (let depth = 0; depth < 12; depth += 0.01) {
-      const origin = planner.plan(view(center, depth, c), image).jump.colorOrigin;
+      const { jump, colorShift } = planner.plan(view(center, depth, c), image);
+      const origin = jump.iterations - colorShift;
       if (depth > 0) {
         expect(origin).toBeGreaterThanOrEqual(previous - 0.6);
         expect(origin - previous).toBeLessThan(0.8);

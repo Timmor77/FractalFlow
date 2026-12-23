@@ -5,7 +5,8 @@
 
 import type { FramePlan } from "../../src/core/planner";
 import { JUMP_DEGREE } from "../../src/core/jump";
-import { shadeLadder } from "./ladderShader";
+import type { V } from "./ladderShader";
+import { leaveCopies, shadeLadder } from "./ladderShader";
 
 const f = Math.fround;
 
@@ -25,9 +26,20 @@ export function shadePixel(
   const qx = f(f(f(x0 * sx) - f(-y0 * sy)) + f(plan.offsetX));
   const qy = f(f(f(x0 * sy) + f(-y0 * sx)) + f(plan.offsetY));
 
+  // The smooth count, once it is out of the copies the camera is in.
+  const escape = (count: number, z: V, c: V): ShadedPixel => {
+    const end = plan.levels.length === 0 ? { count, z } : leaveCopies(plan, { count, z, c });
+    if (end === null) {
+      return { escaped: false, count: -1, proved: false };
+    }
+    const mag2 = f(f(end.z[0] * end.z[0]) + f(end.z[1] * end.z[1]));
+    const smooth = 1 - Math.log2(0.5 * Math.log2(mag2));
+    return { escaped: true, count: end.count + smooth, proved: false };
+  };
+
   if (plan.ladder !== null) {
-    const { escaped, count } = shadeLadder(plan, qx, qy);
-    return { escaped, count, proved: false };
+    const { escaped, count, z, c } = shadeLadder(plan, qx, qy);
+    return escaped ? escape(count, z, c) : { escaped, count, proved: false };
   }
 
   // In the parameter plane each pixel has its own c.
@@ -48,11 +60,7 @@ export function shadePixel(
   for (let i = 0; i < plan.budget; i++) {
     const mag2 = f(f(x * x) + f(y * y));
     if (mag2 > 4) {
-      return {
-        escaped: true,
-        count: plan.jump.iterations + i + 1 - Math.log2(0.5 * Math.log2(mag2)),
-        proved: false,
-      };
+      return escape(plan.jump.iterations + i, [x, y], [cx, cy]);
     }
     if (plan.trap !== null && Math.hypot(x - plan.trap.x, y - plan.trap.y) < plan.trap.radius) {
       return { escaped: false, count: -1, proved: true };

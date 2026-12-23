@@ -16,6 +16,12 @@ Unit tests for everything that runs without a GPU, with
   exact integers; copies of the set found one next to the other, their centres checked by
   iterating them; the shader, transcribed, on each copy, its surroundings, its valleys and a
   copy inside it, pixel by pixel against exact iteration.
+- **`level.test.ts`** — inside the small copies: a place given by the list of the copies it is
+  in against exact iteration of the point with that address; the camera going in, out and
+  sideways with the picture unchanged, colours included; a googol of copies one inside the
+  other; links to them.
+- **`pace.test.ts`** — the colours of a zoom: continuous through the returns of a small copy,
+  and the same from inside it.
 - **`mandelbrot.test.ts`** — the camera there: zooming by hand anywhere, dives from copy to
   copy, visits, any depth at once. The crossing over to a Julia set at 1e-1050, drawn from
   both sides and compared. Misiurewicz points to any number of digits.

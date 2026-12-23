@@ -30,8 +30,18 @@ export const LADDER_LOG2_RADIUS = -10;
 export const CROSSING_LOG2_SCALE = -36;
 export const CROSSING_ERROR_LOG2 = -26;
 
-// Where a zoom ends that a small copy keeps from crossing, all the way down: 1e-9000.
+// Where a zoom ends that a small copy keeps from crossing, all the way down: 1e-9000. (A
+// copy that fills the view is entered long before: see below.)
 export const PLANE_BOTTOM_LOG2_SCALE = -30_000;
+
+// The camera enters a small copy of the set (core/level.ts) when its own coordinates have
+// grown long, below FIRST_PUSH_LOG2_SCALE at first and NEXT_PUSH_LOG2_SCALE from then on,
+// and the copy fills the view: height of the view in the unit of the copy (log2), and how
+// far from its middle. It goes back out past LEAVE.
+export const ENTER_LOG2_HEIGHT = [-16, 2.2] as const;
+export const ENTER_RADIUS = 3;
+export const LEAVE_LOG2_HEIGHT = 4;
+export const LEAVE_RADIUS = 8;
 
 // Where a zoom ends when the view shows no more detail, as it does around any
 // point that is not on the Julia set. Below, there is only a flat colour.

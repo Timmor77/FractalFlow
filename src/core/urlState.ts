@@ -2,8 +2,12 @@
 //
 // Past 1e-1050 the camera has moved along the orbit (core/descent.ts). x, y and s
 // are then its current, short coordinates, and three more fields say where that
-// is: d the decades gained, r the rotation, n the iterations. Such a link shows
-// the exact picture, but not the way back up.
+// is: d the decades gained, r the rotation, n the iterations, f the palette. Such a link
+// shows the exact picture, but not the way back up.
+//
+// A camera inside small copies of the Mandelbrot set (core/level.ts) says which: v, for
+// the last few, a point of each, its period and how many times it is entered in a row; and
+// the sums over all of them in vd, vr, vf and vw, the iterations as a power of ten.
 //
 // The centre is an exact hexadecimal fraction ("0x-0.870a3d…"), as long as the
 // depth requires: about 830 digits per coordinate at 1e-1000. The view height s
@@ -14,6 +18,7 @@
 import type { BigComplex } from "./fixedPoint";
 import { fixedFromHex, fixedFromNumber, fixedToHex, fixedToNumber } from "./fixedPoint";
 import type { Depth } from "./depth";
+import type { Shed } from "./nest";
 import { MAX_PREPERIOD } from "./parameter";
 import { formatLog2, parseLog2 } from "./magnitude";
 
@@ -24,7 +29,15 @@ import { formatLog2, parseLog2 } from "./magnitude";
 export type CrossingState = { x: number; y: number; preperiod: number; point?: BigComplex };
 
 // A camera that has been pushed forward along the orbit.
-export type Pushed = { gained: Depth; angle: number; iterations: bigint };
+export type Pushed = { gained: Depth; angle: number; iterations: bigint; phase?: number };
+
+// A camera inside small copies, from the outside in. `isOpen`: there are more of them
+// outside the first one.
+export type Copies = {
+  floors: { point: BigComplex; period: number; count: bigint }[];
+  shed: Shed;
+  isOpen: boolean;
+};
 
 export type SharedState = {
   center: BigComplex;
@@ -36,6 +49,7 @@ export type SharedState = {
   pushed?: Pushed | null;
   mandelbrot?: boolean;
   crossing?: CrossingState | null;
+  copies?: Copies | null;
 };
 
 // What a hash yields. The camera part is mandatory; c and the palette are
@@ -50,9 +64,13 @@ export type ParsedState = {
   pushed: Pushed | null;
   mandelbrot: boolean;
   crossing: CrossingState | null;
+  copies: Copies | null;
 };
 
 const HEX_PREFIX = "0x";
+
+// Small copies a link says all about. The picture needs three.
+const MAX_COPIES = 6;
 
 // Digits kept past the size of the view: 2^-48 of the view height.
 const SPARE_BITS = 48;
@@ -63,6 +81,9 @@ const MAX_COUNT_LENGTH = 1100;
 // Longest centre accepted from a link, in characters. Ten times what the zoom
 // floor needs; without a limit a crafted link could stall the page.
 const MAX_CENTER_LENGTH = 10_000;
+
+// Longest period accepted for a small copy: its orbit is followed when the link opens.
+const MAX_COPY_PERIOD = 2_000_000;
 
 export function serializeState(state: SharedState): string {
   // Digits far below the view carry nothing. Cutting them moves the centre by
@@ -99,10 +120,33 @@ export function serializeState(state: SharedState): string {
     params.set("l", "1");
   }
   if (state.pushed) {
-    const { gained, angle, iterations } = state.pushed;
-    params.set("d", `${gained.whole}_${gained.part}`);
+    const { gained, angle, iterations, phase } = state.pushed;
+    params.set("d", formatDepth(gained));
     params.set("r", String(angle));
     params.set("n", String(iterations));
+    if (phase !== undefined) {
+      params.set("f", phase.toFixed(4));
+    }
+  }
+  if (state.copies) {
+    const { floors, shed, isOpen } = state.copies;
+    const last = floors.slice(-MAX_COPIES);
+    params.set(
+      "v",
+      last
+        .map(
+          ({ point, period, count }) =>
+            `${fixedToHex(point.x, point.bits)}_${fixedToHex(point.y, point.bits)}_${period}_${count}`,
+        )
+        .join("~"),
+    );
+    if (isOpen || last.length < floors.length) {
+      params.set("vo", "1");
+    }
+    params.set("vd", formatDepth(shed.gained));
+    params.set("vr", String(shed.angle));
+    params.set("vf", shed.phase.toFixed(4));
+    params.set("vw", formatDepth(shed.worth));
   }
   return params.toString();
 }
@@ -122,25 +166,73 @@ function parseCount(text: string | null): bigint | null {
     : null;
 }
 
+function formatDepth({ whole, part }: Depth): string {
+  return `${whole}_${part}`;
+}
+
+function parseDepthField(text: string | null): Depth | null {
+  const [wholeText, partText] = (text ?? "").split("_");
+  const whole = parseCount(wholeText);
+  const part = parseNumber(partText ?? null);
+  return whole !== null && part >= 0 && part < 1 ? { whole, part } : null;
+}
+
+// Null when the link does not mention any; undefined when it does, badly.
+function parseCopies(params: URLSearchParams): Copies | null | undefined {
+  const text = params.get("v");
+  if (text === null) {
+    return null;
+  }
+  const gained = parseDepthField(params.get("vd"));
+  const worth = parseDepthField(params.get("vw"));
+  const angle = parseNumber(params.get("vr"));
+  const phase = parseNumber(params.get("vf"));
+  const entries = text.split("~");
+  if (
+    gained === null ||
+    worth === null ||
+    !Number.isFinite(angle) ||
+    !(phase >= 0 && phase <= 1) ||
+    entries.length > MAX_COPIES
+  ) {
+    return undefined;
+  }
+  const floors: Copies["floors"] = [];
+  for (const entry of entries) {
+    const [x, y, periodText, countText] = entry.split("_");
+    const px = x.length <= MAX_CENTER_LENGTH ? fixedFromHex(x) : null;
+    const py = y !== undefined && y.length <= MAX_CENTER_LENGTH ? fixedFromHex(y) : null;
+    const period = parseNumber(periodText ?? null);
+    const count = parseCount(countText ?? null);
+    if (
+      px === null ||
+      py === null ||
+      count === null ||
+      count === 0n ||
+      !Number.isInteger(period) ||
+      period < 2 ||
+      period > MAX_COPY_PERIOD
+    ) {
+      return undefined;
+    }
+    floors.push({ point: pointOf(px, py), period, count });
+  }
+  return { floors, shed: { gained, angle, phase, worth }, isOpen: params.get("vo") === "1" };
+}
+
 // Null when the link does not mention a push; undefined when it does, badly.
 function parsePushed(params: URLSearchParams): Pushed | null | undefined {
   if (!params.has("d")) {
     return null;
   }
-  const [wholeText, partText] = (params.get("d") ?? "").split("_");
-  const whole = parseCount(wholeText);
-  const part = parseNumber(partText ?? null);
+  const gained = parseDepthField(params.get("d"));
   const angle = parseNumber(params.get("r"));
   const iterations = parseCount(params.get("n"));
-  if (
-    whole === null ||
-    iterations === null ||
-    !(part >= 0 && part < 1) ||
-    !Number.isFinite(angle)
-  ) {
+  if (gained === null || iterations === null || !Number.isFinite(angle)) {
     return undefined;
   }
-  return { gained: { whole, part }, angle, iterations };
+  const phase = parseNumber(params.get("f"));
+  return { gained, angle, iterations, ...(phase >= 0 && phase <= 1 ? { phase } : {}) };
 }
 
 type Coordinate = { value: bigint; bits: number };
@@ -188,14 +280,21 @@ export function parseState(raw: string, paletteCount: number): ParsedState | nul
   const y = parseCoordinate(params.get("y"));
   const log2Scale = parseLog2(params.get("s"));
   const pushed = parsePushed(params);
-  if (x === null || y === null || !Number.isFinite(log2Scale) || pushed === undefined) {
+  const mandelbrot = params.get("m") === "1";
+  const copies = mandelbrot ? parseCopies(params) : null;
+  if (
+    x === null ||
+    y === null ||
+    !Number.isFinite(log2Scale) ||
+    pushed === undefined ||
+    copies === undefined
+  ) {
     return null;
   }
   const center = pointOf(x, y);
 
   const cx = parseNumber(params.get("cx"));
   const cy = parseNumber(params.get("cy"));
-  const mandelbrot = params.get("m") === "1";
   let crossing: CrossingState | null = null;
   if (mandelbrot && pushed !== null) {
     // Deep in the Mandelbrot set the crossing is part of the camera.
@@ -230,5 +329,5 @@ export function parseState(raw: string, paletteCount: number): ParsedState | nul
 
   const relief = params.get("l") === "1";
 
-  return { center, log2Scale, c, palette, relief, pushed, mandelbrot, crossing };
+  return { center, log2Scale, c, palette, relief, pushed, mandelbrot, crossing, copies };
 }

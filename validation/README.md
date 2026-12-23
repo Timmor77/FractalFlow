@@ -2,8 +2,8 @@
 
 Everything here can be regenerated from the repository. The views of the technical
 report (down to 1e-20) live in [`paper/data/validation`](../paper/data/validation);
-this directory adds twenty-two deeper ones, down to 1e-10000, eleven of them of the
-Mandelbrot set, seven of those next to small copies of it.
+this directory adds twenty-four deeper ones, down to 1e-10000, thirteen of them of the
+Mandelbrot set, nine of those next to small copies of it.
 
 | File | Content | Made by |
 |---|---|---|
@@ -15,11 +15,13 @@ Mandelbrot set, seven of those next to small copies of it.
 ## The three questions
 
 **Is the shader right?** `npm run browser:validate` opens `/?validate` in Chrome and
-compares the escape time of every pixel of 37 views with the references, for WebGPU,
+compares the escape time of every pixel of 46 views with the references, for WebGPU,
 then WebGL2 with WebGPU. The deepest ones are drawn twice, from their own coordinates and
 (\*) by a camera pushed along the orbit, as the endless zoom does. Those of the Mandelbrot
 set around a branch point are drawn as such and (†) as the Julia set the camera would cross
-over to. Add `-- --software` to run it without a GPU.
+over to. Those of small copies are drawn once more from inside (‡); `inside_70` and
+`inside_101` from nothing but the list of the copies they are in, while the reference has the
+point with that address ([the note](../docs/levels.md)). Add `-- --software` to run it without a GPU.
 
 A view passes when three numbers are small: the share of pixels on the wrong side of the
 boundary; the share of *misplaced* ones, whose value is nowhere to be found in the reference

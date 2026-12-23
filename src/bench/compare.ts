@@ -25,6 +25,8 @@
 // The limits leave room above the measurements for the rounding of other GPUs
 // (multiply-add contraction differs between drivers).
 
+import type { ViewState } from "../core/types";
+
 export const GATE = {
   bias: 1e-3,
   misplacedPercent: 6,
@@ -155,6 +157,12 @@ export function reportLine(id: string, height: string, skipped: number, c: Compa
     `${percent(c.misplaced).padStart(9)}  ` +
     (c.pass ? "PASS" : "FAIL")
   );
+}
+
+// Iterations every pixel of a view has been through before it starts, counted outside of
+// all small copies.
+export function iterationsBefore({ iterationsBefore = 0n, levels = [] }: ViewState): number {
+  return levels.reduce((product, { period }) => product * period, Number(iterationsBefore));
 }
 
 export type ReportRow = { id: string; height: string; skipped: number; comparison: Comparison };

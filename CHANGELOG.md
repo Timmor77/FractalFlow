@@ -9,7 +9,8 @@ Notable changes to FractalFlow. The format follows
 A new engine: the cost of a frame no longer depends on the depth, the depth no longer
 has a limit, and the Mandelbrot set can be explored anywhere. The methods, their proofs and
 their sources are in [docs/depth-free-zoom.md](docs/depth-free-zoom.md),
-[docs/infinite-zoom.md](docs/infinite-zoom.md) and [docs/anywhere.md](docs/anywhere.md).
+[docs/infinite-zoom.md](docs/infinite-zoom.md), [docs/anywhere.md](docs/anywhere.md) and
+[docs/levels.md](docs/levels.md).
 
 ### Added
 
@@ -26,6 +27,12 @@ their sources are in [docs/depth-free-zoom.md](docs/depth-free-zoom.md),
 - **Nearest mini-Mandelbrot** (`M`): finds its period, computes its centre to as many digits
   as it takes, and flies there. **Dives** go from small copy to small copy, looked for in a
   worker.
+- **Copies inside copies** (`src/core/level.ts`). When a small copy fills the view the camera
+  enters it: the whole set again, in short coordinates, with small copies of its own, and so
+  on without a bottom. It goes out through the surroundings of the copy too. Checked against
+  exact iteration of the point that has the same address, three copies deep.
+- **A mini-Mandelbrot at any depth**: *Go* and the presets now lead to one that fills the
+  view, at 10^-1,000,000 or 10^-(10^100) as at 1e-1000. Links hold its address.
 - Where no copy is near, the camera crosses over at 1e-1050 to the Julia set that the
   Mandelbrot set resembles there, and goes on without a bottom.
 - **Relief** (`L`): the picture lit as a landscape. It travels in links.
@@ -47,7 +54,7 @@ their sources are in [docs/depth-free-zoom.md](docs/depth-free-zoom.md),
   when the GPU can afford it, 9 in exported images.
 - **Shadowing certificate** (`npm run gpu:certify`): for each sampled pixel, an exact
   point whose true orbit gives the value drawn, and its distance to the pixel.
-- Twenty-two validation views, eleven of them of the Mandelbrot set, down to 1e-10000, with
+- Twenty-four validation views, thirteen of them of the Mandelbrot set, down to 1e-10000, with
   references in exact integers (`validation/`, `scripts/deep_reference.py`).
 - `npm run browser:validate` runs both shaders in headless Chrome against the references,
   on the GPU or in software. **CI runs it on every push**: until now a typo in a shader
@@ -56,6 +63,10 @@ their sources are in [docs/depth-free-zoom.md](docs/depth-free-zoom.md),
 
 ### Changed
 
+- The polynomials of a ladder are made in one walk along the orbit instead of one by one, 4
+  to 7 times faster: a copy at 1e-1000 takes 68 ms from nothing to a 4K frame, instead of 160.
+- Colours follow the turns of a small copy rather than its iterations: they flashed during a
+  zoom inside one. Elsewhere they are about the same (`src/core/pace.ts`).
 - The validation looks at whether a pixel shows something found within a pixel of there, and
   at the median of the signed errors, instead of how many iterations it is off: around a
   small copy the counts are in the tens of thousands, and change by dozens from one pixel
@@ -76,6 +87,8 @@ their sources are in [docs/depth-free-zoom.md](docs/depth-free-zoom.md),
 
 ### Fixed
 
+- Some views of a copy inside a copy were wrong, the ladder giving up too early on orbits
+  that need a whole turn of the inner copy to grow.
 - `c = i` centred on the origin at 1e-20 rendered every pixel wrong (`δ²` underflowed).
 - An export during which the WebGL2 context was lost saved a picture with black tiles as
   if it had succeeded; with WebGPU the loss was taken for a cancellation.

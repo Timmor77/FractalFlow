@@ -40,7 +40,7 @@ import type { CriticalOrbit, ScaledComplex } from "./criticalOrbit";
 import { log2Abs } from "./criticalOrbit";
 import type { BigComplex } from "./fixedPoint";
 import { offsetInUnits } from "./fixedPoint";
-import type { BlobStop } from "./blob";
+import type { BlobStop, Image, Waypoint } from "./blob";
 import { follow, pointIn } from "./blob";
 
 // Degrees in x of the coefficients of 1, q, q² and q³. Odd, so that they fill vec4s.
@@ -63,6 +63,11 @@ const ENOUGH = 2 ** -20;
 const RETURN_BELOW = -4;
 const RETURN_RATIO = -1.5;
 
+// While the view is this much smaller than the disc of a rung (log2), its size is left
+// out: q would not change the last digit of a float32, nor of many more.
+const POINT_LIKE = -60;
+const NOTHING = RUNG_DEGREES.slice(1).map((degree) => new Float64Array(2 * (degree + 1)));
+
 // 2^exponent · (P_0(x) + q P_1(x) + q² P_2(x) + q³ P_3(x)), the constant of P_0 being Z_k.
 export type Rung = {
   // Iterations from w to the end of the rung: k + 1.
@@ -78,6 +83,9 @@ export type Rung = {
   // log2 of the radius R it was made for: its q is δ / R.
   log2Radius: number;
 };
+
+// A rung, and where the next one may go on from.
+type Step = { rung: Rung; waypoint: Waypoint | null };
 
 // The first return map of a small copy, u -> u² + C with u = w · unit and
 // C = (cx + i cy) + scale · δ.
@@ -103,37 +111,63 @@ export type Ladder = {
   core: Core | null;
 };
 
-function buildRung(orbit: CriticalOrbit, log2S: number, log2R: number, kappa: ScaledComplex): Rung {
+// While they follow the orbit of c0, all rungs are one and the same power series in s,
+// each cut where it is no longer good enough on its own disc. So one walk along the orbit
+// makes them all: a rung goes on from where the one above it stopped, with a disc 16
+// times smaller, instead of from the beginning.
+function buildRung(
+  orbit: CriticalOrbit,
+  log2S: number,
+  log2R: number,
+  kappa: ScaledComplex,
+  bound: number,
+  above: Waypoint | null,
+): Step {
   // s = r x - κ R q, then δ = R q.
   const exponent = Math.floor(log2S);
   const share = 2 ** (kappa.e + log2R - exponent);
-  const image = follow(
-    orbit,
-    {
-      degrees: RUNG_DEGREES,
-      parts: [
-        { part: 0, k: 1, x: 2 ** (log2S - exponent), y: 0 },
-        { part: 1, k: 0, x: -kappa.x * share, y: -kappa.y * share },
-      ],
-      exponent,
-      drift: { part: 1, k: 0 },
+  const pointLike = log2Abs(kappa) + log2R - log2S < POINT_LIKE;
+  const from = (waypoint: Waypoint | null): Image =>
+    follow(
+      orbit,
+      {
+        degrees: pointLike ? [RUNG_DEGREES[0], -1, -1, -1] : RUNG_DEGREES,
+        parts: [
+          { part: 0, k: 1, x: 2 ** (log2S - exponent), y: 0 },
+          ...(pointLike ? [] : [{ part: 1, k: 0, x: -kappa.x * share, y: -kappa.y * share }]),
+        ],
+        exponent,
+        drift: { part: pointLike ? 0 : 1, k: 0 },
+        log2Radius: pointLike ? -Infinity : log2R,
+      },
+      {
+        tolerance: TOLERANCE,
+        enough: ENOUGH,
+        returnBelow: RETURN_BELOW,
+        returnRatio: RETURN_RATIO,
+        bound,
+        from: waypoint === null ? undefined : { waypoint, shrink: 2 ** -RUNG_STEP },
+      },
+    );
+  // (Its size has to be there from the beginning.)
+  const alike = above !== null && above.blob.parts[1].re.length > 0 === !pointLike;
+  let image = from(alike ? above : null);
+  if (alike && image.truncation > ENOUGH) {
+    // What does not shrink with the disc has added up.
+    const afresh = from(null);
+    image = afresh.truncation < image.truncation ? afresh : image;
+  }
+  return {
+    rung: {
+      iterations: image.iterations + 1,
+      exponent: image.exponent,
+      parts: pointLike ? [image.parts[0], ...NOTHING] : image.parts,
+      stop: image.stop,
+      error: image.truncation,
+      direct: image.rebases === 0,
       log2Radius: log2R,
     },
-    {
-      tolerance: TOLERANCE,
-      enough: ENOUGH,
-      returnBelow: RETURN_BELOW,
-      returnRatio: RETURN_RATIO,
-    },
-  );
-  return {
-    iterations: image.iterations + 1,
-    exponent: image.exponent,
-    parts: image.parts,
-    stop: image.stop,
-    error: image.truncation,
-    direct: image.rebases === 0,
-    log2Radius: log2R,
+    waypoint: image.waypoint,
   };
 }
 
@@ -185,12 +219,13 @@ const SHORT_LADDER = -72;
 //
 // `short` leaves out the lower ones, for a view whose pixels are far from 0 when the
 // first polynomial hands them over. They come close to 0 again, but only by chance: one
-// in 2^64 would miss those.
+// in 2^64 would miss those. `bound`: see CriticalOrbit.
 export function buildLadder(
   orbit: CriticalOrbit,
   log2R: number,
   before?: Ladder,
   short = false,
+  bound = orbit.bound,
 ): Ladder {
   const kappa = ratioFor(orbit, log2R);
   // How far the two views are from each other, in units of κδ.
@@ -202,12 +237,20 @@ export function buildLadder(
     apart = Math.max(distance + log2Abs(kappa), Math.log2(turned) + before.log2Radius);
   }
   const rungs: Rung[] = [];
+  // Where the rung above stopped, on the orbit of c0.
+  let waypoint: Waypoint | null = null;
   const smallest = Math.max(log2Abs(kappa) + log2R, short ? SHORT_LADDER : -Infinity);
   const last = Math.max(1, Math.ceil((FIRST_RUNG - smallest) / RUNG_STEP));
   for (let j = 0; j <= last; j++) {
     const log2S = FIRST_RUNG - RUNG_STEP * j;
     const known = log2S > apart + REUSE_MARGIN ? before?.rungs[j] : undefined;
-    rungs.push(known ?? buildRung(orbit, log2S, log2R, kappa));
+    if (known !== undefined) {
+      rungs.push(known);
+      continue;
+    }
+    const step = buildRung(orbit, log2S, log2R, kappa, bound, waypoint);
+    rungs.push(step.rung);
+    ({ waypoint } = step);
   }
   const core = findCore(orbit, rungs, log2R);
   return { start: orbit.start, log2Radius: log2R, short, kappa, rungs, core };

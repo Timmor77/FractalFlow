@@ -35,6 +35,14 @@ uniform bool u_unrolled;   // four iterations between two escape tests are safe
 uniform int u_samples;     // side of the grid of samples averaged in a pixel
 uniform float u_colorShift; // see FramePlan in core/planner.ts
 uniform float u_colorPhase;
+uniform float u_colorBase;
+// The way out of small copies (struct Level in julia.wgsl): unit and its exponent, period,
+// c of the plane outside, first rung and number of rungs.
+uniform int u_levelCount;
+uniform vec3 u_levelUnit[3];
+uniform int u_levelPeriod[3];
+uniform vec2 u_levelC[3];
+uniform ivec2 u_levelRungs[3];
 uniform float u_relief;    // strength of the light, 0 for flat colours
 uniform vec3 u_trap;       // centre and squared radius of the interior trap, 0 if none
 uniform vec2 u_jump[JUMP_DEGREE + 1]; // Z_n, then the coefficients of q, q², …
@@ -98,10 +106,17 @@ void normalizeScaled(inout vec2 w, inout int e) {
   e += m;
 }
 
+// One rung per row, in columns of LADDER_ROWS: a texture has only so many.
+const int RUNG_VEC4S = 16;
+const int LADDER_ROWS = 2048;
+vec4 rungTexel(int row, int i) {
+  return texelFetch(u_ladder, ivec2(RUNG_VEC4S * (row / LADDER_ROWS) + i, row % LADDER_ROWS), 0);
+}
+
 vec2 rungPart(int row, int first, int degree, vec2 x) {
   vec2 p = vec2(0.0);
   for (int pair = degree / 2; pair >= 0; pair--) {
-    vec4 two = texelFetch(u_ladder, ivec2(first + pair, row), 0);
+    vec4 two = rungTexel(row, first + pair);
     p = cmul(cmul(p, x) + two.zw, x) + two.xy;
   }
   return p;
@@ -189,7 +204,7 @@ float iterateLadder(vec2 q, vec2 c, inout vec2 z) {
     int top = ((exponentOf(max(dot(s, s), 1.2e-38)) + 2) >> 1) + es;
     int j = clamp((FIRST_RUNG - top) >> 2, 0, u_rungs - 1);
     vec2 x = s * pow2(es - FIRST_RUNG + RUNG_STEP * j);
-    vec4 header = texelFetch(u_ladder, ivec2(0, j), 0);
+    vec4 header = rungTexel(j, 0);
     vec2 r = q * u_rungScale;
     w = rungPart(j, 13, 3, x) + cmul(rungPart(j, 15, 1, x), r);
     w = rungPart(j, 9, 7, x) + cmul(w, r);
@@ -199,6 +214,75 @@ float iterateLadder(vec2 q, vec2 c, inout vec2 z) {
     work += RUNG_WORK;
   }
   return -1.0;
+}
+
+// Out of the small copies the camera is in: `leave` in julia.wgsl. Returns the iterations,
+// those outside for the fraction they are worth, or -1; `share` is what one of the last
+// plane is worth.
+float leave(float iterations, inout vec2 z, inout vec2 c, out float share) {
+  share = 1.0;
+  for (int k = 0; k < u_levelCount; k++) {
+    vec2 unit = u_levelUnit[k].xy;
+    int unitExponent = int(u_levelUnit[k].z);
+    int first = u_levelRungs[k].x;
+    int count = u_levelRungs[k].y;
+    int reach = FIRST_RUNG - RUNG_STEP * count;
+    vec2 w = z;
+    int e = 0;
+    normalizeScaled(w, e);
+    int turns = 0;
+    int iter = 0;
+    int work = 0;
+    while (true) {
+      if (work >= u_budget) { return -1.0; }
+      // s = (u / unit)², |s| < 2^top.
+      vec2 outside = cmul(w, vec2(unit.x, -unit.y)) / dot(unit, unit);
+      int es = 2 * (e - unitExponent);
+      vec2 s = cmul(outside, outside);
+      int top = ((exponentOf(max(dot(s, s), 1.2e-38)) + 2) >> 1) + es;
+      if (top <= reach) {
+        // Still where the return is u² + C.
+        w = cmul(w, w) + c * pow2(-2 * e);
+        e = 2 * e;
+        normalizeScaled(w, e);
+        turns++;
+        work++;
+        continue;
+      }
+      int j = clamp((FIRST_RUNG - top) >> 2, 0, count - 1);
+      vec4 header = rungTexel(first + j, 0);
+      vec2 end = rungPart(first + j, 1, 15, s * pow2(es - FIRST_RUNG + RUNG_STEP * j));
+      z = end * pow2(int(header.z));
+      iter += int(header.x) * ITERATION_SPLIT + int(header.y);
+      work += RUNG_WORK;
+      float mag2 = dot(z, z);
+      if (mag2 < NEAR2) {
+        // Back close to 0 already, maybe too close for a float32.
+        w = end;
+        e = int(header.z);
+        normalizeScaled(w, e);
+        w = cmul(w, unit);
+        e += unitExponent;
+        normalizeScaled(w, e);
+        continue;
+      }
+      while (mag2 <= 4.0 && mag2 >= NEAR2 && work < u_budget) {
+        z = squarePlusC(z, u_levelC[k]);
+        mag2 = dot(z, z);
+        iter++;
+        work++;
+      }
+      if (mag2 > 4.0) { break; }
+      w = cmul(z, unit);
+      e = unitExponent;
+      normalizeScaled(w, e);
+    }
+    iterations += share * float(turns);
+    share /= float(u_levelPeriod[k]);
+    iterations += share * float(iter);
+    c = u_levelC[k];
+  }
+  return iterations;
 }
 
 // Iterations past the jump when the pixel escapes, and where it was then; -1 when
@@ -265,16 +349,19 @@ float height(vec2 fragCoord) {
   vec2 z;
   vec2 c;
   float iterations = iterate(fragCoord, z, c);
+  float share = 1.0;
+  if (iterations >= 0.0 && u_levelCount > 0) { iterations = leave(iterations, z, c, share); }
   if (iterations < 0.0) { return -1.0; }
+  float smoothed = smoothCount(0.0, dot(z, z));
   if (u_unrolled) {
     vec2 far = squarePlusC(squarePlusC(squarePlusC(z, c), c), c);
-    return max(0.0, smoothCount(iterations + 3.0, dot(far, far)) + u_colorShift);
+    smoothed = smoothCount(3.0, dot(far, far));
   }
-  return max(0.0, smoothCount(iterations, dot(z, z)) + u_colorShift);
+  return max(0.0, iterations + share * smoothed + u_colorShift);
 }
 
 vec3 paint(float height) {
-  float t = 5.545 * log2(1.0 + height / 400.0) + u_colorPhase;
+  float t = 5.545 * log2(u_colorBase + height) + u_colorPhase;
   vec3 rgb = textureLod(u_lut, vec2(t, 0.5), 0.0).rgb;
   return mix(rgb / 12.92, pow((rgb + 0.055) / 1.055, vec3(2.4)), greaterThan(rgb, vec3(0.04045)));
 }

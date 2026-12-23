@@ -71,7 +71,7 @@ export async function main(gpu: GPU, options: string[]): Promise<number> {
       const decades = (place.log2Scale * Math.log10(2)).toFixed(1);
       line =
         `${file.replace(".kfr", "").padEnd(26)} ${`1e${decades}`.padStart(9)} ` +
-        `${String(info.jumped).padStart(10)} ${String(info.copyPeriod || "-").padStart(8)}`;
+        `${String(info.jumped).padStart(10)} ${String(info.copy?.period ?? "-").padStart(8)}`;
       if (out !== undefined && round === 0) {
         await mkdir(out, { recursive: true });
         await savePicture(engine, view, join(out, file.replace(".kfr", ".png")));

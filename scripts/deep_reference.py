@@ -237,7 +237,69 @@ def make_cases() -> list[dict]:
                 max_iterations=cap, width=size, height=size, precision=1,
             )
         )  # fmt: skip
+
+    # Copies inside copies, from the outside in, each given by a nucleus of the whole set:
+    # the address the camera goes by once it has entered them (core/level.ts). Here the
+    # point of the plane that has this address is worked out to its last digit.
+    # fmt: off
+    links = {
+        "i": (46, "0.000000000000000014572649179063098439189961989574898595309476",
+                  "0.999999999999999982328464999755139010200626876627276267777754"),
+        "needle": (30, "-1.999999999999999987159224160119705045936241293447525359582286", "0"),
+    }
+    # fmt: on
+    for name, address, depth, cap, size in [
+        ("inside_70", ("i", "needle"), 67, 40000, 64),
+        ("inside_101", ("i", "needle", "i"), 101, 1600000, 40),
+    ]:
+        mp.dps = 2 * depth + 120
+        levels = [(mpc(re, im), period) for period, re, im in (links[key] for key in address)]
+        c, _scale, period = nested(levels)
+        text = [
+            nstr(mpf(part), digits_for(depth, 1), min_fixed=-mp.inf, max_fixed=mp.inf)
+            for part in (c.real, c.imag)
+        ]
+        cases.append(
+            dict(
+                id=name, label="Copies inside copies", set="mandelbrot", preperiod=0, period=period,
+                center_re=text[0], center_im=text[1], depth=depth, c_re=0.0, c_im=0.0,
+                max_iterations=cap, width=size, height=size, precision=1,
+                levels=[dict(re=links[key][1], im=links[key][2], period=links[key][0])
+                        for key in address],
+            )
+        )  # fmt: skip
     return cases
+
+
+def nested(levels):
+    """The nucleus whose address is this list of copies, the scale of its copy and its period.
+
+    In the copy (c_k, p_k) the return to 0 is u -> u^2 + C in the unit u = a z, almost. So
+    the point sought has a z_(m p) = u_m, u_m being the orbit of the point C of the plane
+    inside. The larger its derivative next to u_m, the more digits that gives; a little at a
+    time, for Newton's method not to lose its way."""
+    target, period = levels[-1]
+    target, _ = nucleus(target, period)
+    for near, p in reversed(levels[:-1]):
+        center, scale = nucleus(near, p)
+        a = mpc(1)
+        z = center
+        for _ in range(p - 1):
+            a, z = 2 * z * a, z * z + center
+        c = center + target / scale
+        u, du, known = target, mpc(1), mpf(1)
+        for m in range(1, period + 1):
+            if m == period or abs(du) > known * abs(u) * 2**16:
+                known = abs(du / u) if m < period else known
+                for _ in range(4):
+                    z, dz = c, mpc(1)
+                    for _ in range(m * p - 1):
+                        dz, z = 2 * z * dz + 1, z * z + c
+                    c -= (z - u / a) / dz
+            u, du = u * u + target, 2 * u * du + 1
+        target, period = c, period * p
+    c, scale = nucleus(target, period)
+    return c, scale, period
 
 
 def misiurewicz(c, preperiod: int):

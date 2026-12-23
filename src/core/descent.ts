@@ -38,6 +38,7 @@ import { complexLog, bigPi } from "./bigLog";
 import type { Depth } from "./depth";
 import { deeper, depthFrom, SURFACE } from "./depth";
 import { ReferenceOrbit } from "./orbit";
+import { log2Record, phaseOfSteps, Records, wrapped } from "./pace";
 import type { Parameter } from "./parameter";
 
 const LOG10_2 = Math.log10(2);
@@ -61,6 +62,7 @@ export type Push = {
   steps: bigint;
   log2: number; // log2 |A|
   angle: number; // arg A
+  phase?: number; // palette turns meanwhile (core/pace.ts)
 };
 
 type Turns = {
@@ -75,7 +77,7 @@ export type Similarity = {
   map(point: BigComplex, log2Scale: number): BigComplex;
 };
 
-function wrapAngle(angle: number): number {
+export function wrapAngle(angle: number): number {
   return angle - 2 * Math.PI * Math.round(angle / (2 * Math.PI));
 }
 
@@ -162,16 +164,22 @@ export class Descent {
 
   // What the camera has shed so far: a view of height h in its current
   // coordinates has a true height of h · 10^-gained, is turned by `angle`, and
-  // its points escape `iterations` later than they seem to.
+  // its points escape `iterations` later than they seem to. And its colours have
+  // turned by `phase`.
   public gained: Depth = SURFACE;
   public angle = 0;
   public iterations = 0n;
+  public phase = 0;
+
+  // Iterations of the true orbit that one of this plane is worth.
+  private readonly worth: number;
 
   private readonly stages: (Push | Turns)[] = [];
   private readonly spiral: Spiral;
 
-  constructor(parameter: Parameter) {
+  constructor(parameter: Parameter, worth = 1) {
     this.parameter = parameter;
+    this.worth = worth;
     this.spiral = new Spiral(parameter);
   }
 
@@ -206,6 +214,7 @@ export class Descent {
     let ux = 1;
     let uy = 0;
     let steps = 0;
+    const records = new Records(this.worth);
     for (; steps < MAX_STEPS; steps++) {
       const zx = orbit.x[steps];
       const zy = orbit.y[steps];
@@ -219,6 +228,8 @@ export class Descent {
       ) {
         break;
       }
+      const log2A = log2Size - log2Radius;
+      records.add(steps, log2Record(log2A, log2A, growth - 1), 1);
       log2Size += growth;
       orbit.advance(-(digits - (log2Size - log2Radius)));
       const x = (ux * zx - uy * zy) / z;
@@ -239,6 +250,7 @@ export class Descent {
       steps: BigInt(steps),
       log2: gain,
       angle: Math.atan2(uy, ux),
+      phase: records.until(steps).phase,
     };
     this.add(stage);
     return similarity(stage.before, stage.after, stage.log2, stage.angle);
@@ -257,6 +269,7 @@ export class Descent {
     this.iterations -= stage.steps;
     this.gained = deeper(this.gained, -stage.log2 * LOG10_2);
     this.angle = wrapAngle(this.angle - stage.angle);
+    this.phase = wrapped(this.phase - this.phaseOf(stage));
     return similarity(stage.after, stage.before, -stage.log2, -stage.angle);
   }
 
@@ -266,6 +279,11 @@ export class Descent {
     this.iterations += stage.steps;
     this.gained = deeper(this.gained, stage.log2 * LOG10_2);
     this.angle = wrapAngle(this.angle + stage.angle);
+    this.phase = wrapped(this.phase + this.phaseOf(stage));
+  }
+
+  private phaseOf({ steps, phase }: Push): number {
+    return phase ?? phaseOfSteps(steps, this.worth);
   }
 
   // `count` turns around the fixed point, all at once.
@@ -278,15 +296,17 @@ export class Descent {
     this.iterations += count;
     this.gained = depthFrom(this.gained.whole + decades.whole, this.gained.part + decades.part);
     this.angle = wrapAngle(this.angle + angle);
+    this.phase = wrapped(this.phase + phaseOfSteps(count, this.worth));
   }
 
   // Restores what a link says of a camera already on its way. The way back is
   // not in the link.
-  public resume(gained: Depth, angle: number, iterations: bigint): void {
+  public resume(gained: Depth, angle: number, iterations: bigint, phase?: number): void {
     this.stages.length = 0;
     this.gained = gained;
     this.angle = angle;
     this.iterations = iterations;
+    this.phase = phase ?? phaseOfSteps(iterations, this.worth);
   }
 
   // The most turns around the fixed point that gain no more than `depth`.
@@ -312,6 +332,7 @@ export class Descent {
     this.iterations -= count;
     this.gained = depthFrom(this.gained.whole - decades.whole, this.gained.part - decades.part);
     this.angle = wrapAngle(this.angle - angle);
+    this.phase = wrapped(this.phase - phaseOfSteps(count, this.worth));
     const log2 = (Number(decades.whole) + decades.part) / LOG10_2;
     return similarity(stage.pivot, stage.pivot, -log2, -angle);
   }

@@ -8,6 +8,7 @@
 import type { ViewState, RenderInfo, ImageSize, Tile } from "../../core/types";
 import type { FramePlan } from "../../core/planner";
 import { describePlan, JumpPlanner } from "../../core/planner";
+import { VISIBLE_LEVELS } from "../../core/nest";
 import { JUMP_DEGREE } from "../../core/jump";
 import { RUNG_VEC4S } from "../../core/ladder";
 
@@ -15,10 +16,12 @@ import { RUNG_VEC4S } from "../../core/ladder";
 import shaderCode from "./julia.wgsl?raw";
 
 // Size of the uniform block (struct Uniforms in the shader): 16 scalars, the
-// trap, what the Mandelbrot set needs, then 17 complex coefficients in 9 vec4.
+// trap, what the Mandelbrot set needs, 17 complex coefficients in 9 vec4, then the
+// levels, 2 vec4 each.
 const JUMP_VEC4S = Math.ceil((JUMP_DEGREE + 1) / 2);
-const JUMP_OFFSET = 36;
-export const UNIFORM_FLOATS = JUMP_OFFSET + 4 * JUMP_VEC4S;
+const JUMP_OFFSET = 40;
+const LEVELS_OFFSET = JUMP_OFFSET + 4 * JUMP_VEC4S;
+export const UNIFORM_FLOATS = LEVELS_OFFSET + 8 * VISIBLE_LEVELS;
 
 // Where the shader reads the ladder.
 export const LADDER_BINDING = 6;
@@ -100,7 +103,20 @@ export function writeUniforms(
   floats[33] = ladder?.scale ?? 0;
   uints[34] = plan.parameterPlane ? 1 : 0;
   floats[35] = view.relief ?? 0;
+  floats[36] = plan.colorBase;
+  uints[37] = plan.levels.length;
   floats.set(plan.jump.coefficients, JUMP_OFFSET);
+  plan.levels.forEach(({ unit, period, c, first, count }, i) => {
+    const at = LEVELS_OFFSET + 8 * i;
+    floats[at] = unit.x;
+    floats[at + 1] = unit.y;
+    ints[at + 2] = unit.e;
+    uints[at + 3] = period;
+    floats[at + 4] = c.x;
+    floats[at + 5] = c.y;
+    uints[at + 6] = first;
+    uints[at + 7] = count;
+  });
 }
 
 export class WebGPUEngine {
@@ -261,7 +277,7 @@ export class WebGPUEngine {
       for (let x = 0; x < width; x++) {
         const at = y * floatsPerRow + 2 * x;
         raw[y * width + x] =
-          padded[at] < 0 ? -1 : padded[at] + plan.jump.iterations + padded[at + 1];
+          padded[at] < 0 ? -1 : padded[at] + plan.jump.iterations * plan.worth + padded[at + 1];
       }
     }
     target.buffer.unmap();
@@ -318,8 +334,8 @@ export class WebGPUEngine {
       this.lastLut = view.paletteLut;
     }
 
-    if (plan.ladder !== null && plan.ladder.data !== this.lastLadder) {
-      const { data } = plan.ladder;
+    if (plan.rungs !== null && plan.rungs !== this.lastLadder) {
+      const data = plan.rungs;
       if (data.byteLength > this.ladderBuffer.size) {
         // Room to spare: the next few will be a little longer still.
         this.ladderBuffer.destroy();

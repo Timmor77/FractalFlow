@@ -2,14 +2,17 @@
 // depth, and the picture must not stop for it.
 
 import type { BigComplex } from "./fixedPoint";
+import { findLinks } from "./chain";
+import type { Nucleus } from "./nucleus";
 import type { Find, ScoutRequest } from "./scout";
 import { descend, nearestCopy, scout } from "./scout";
 
 export type ScoutJob =
   | { kind: "scout" | "nearest"; request: ScoutRequest }
-  | { kind: "descend"; request: ScoutRequest & { target: number } };
+  | { kind: "descend"; request: ScoutRequest & { target: number } }
+  | { kind: "links" };
 
-export type ScoutAnswer = Find | BigComplex | null;
+export type ScoutAnswer = Find | BigComplex | Nucleus[] | null;
 
 function run(job: ScoutJob): ScoutAnswer {
   switch (job.kind) {
@@ -19,6 +22,8 @@ function run(job: ScoutJob): ScoutAnswer {
       return nearestCopy(job.request);
     case "descend":
       return descend(job.request);
+    case "links":
+      return findLinks();
   }
 }
 
